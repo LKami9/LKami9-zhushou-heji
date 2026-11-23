@@ -69,15 +69,15 @@
       "InternalName": "LKami9TitleHelper",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "3.0.1",
+      "Version": "3.0.2",
       "ApiVersion": 1,
       "MinimumOmniVersion": "1.1.8.2",
       "File": "Modules/LKami9TitleHelper.cs",
-      "Sha256": "64351AC0F490DC0FF8FDE75C6FA50D0BFE6EE9F8164BF1D2FBE3C0B325B6B806",
+      "Sha256": "8D36839A60BFF2FF3CD827F3D83D7EB0E321BC09A6E29E6C058249AB43954A4B",
       "Localization": {
         "Source": {
           "Title": "LKami9称号助手",
-          "Description": "独立窗口：检索称号、一键佩戴、查看未解锁称号的获取方式。界面与配色跟随 Omni 本体主题。"
+          "Description": "独立窗口：检索称号、一键佩戴、查看未解锁称号的获取方式，可把某个成就的进度钉在悬浮条上。界面与配色跟随 Omni 本体主题。"
         }
       }
     },

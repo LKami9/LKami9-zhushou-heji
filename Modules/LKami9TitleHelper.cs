@@ -15,7 +15,6 @@ using Lumina.Excel.Sheets;
 
 using AchRow = Lumina.Excel.Sheets.Achievement;
 
-using OmniToolbox.Commands;
 using OmniToolbox.Common.Module.Abstractions;
 using OmniToolbox.Common.Module.Enums;
 using OmniToolbox.Common.Module.Models;
@@ -35,6 +34,16 @@ namespace LKami9.TitleHelper;
 ///   · 区分已解锁 / 未解锁；已解锁一键佩戴
 ///   · 未解锁显示获取方式（关联成就、成就分类、点数、描述）
 ///
+/// 工具条照 wiki 成就检索器：名称 / 成就分类 / 排序，外加重置。
+/// 成就分类按 AchievementKind（大类）筛，不按细分类名 —— 细分类在不同大类下会重名
+/// （General / Dungeons / Currency / Seasonal Events 都是），按名字筛会把它们串在一起。
+/// 没有「奖励」这一列：成就的 Title 与 Item 基本互斥，给称号的成就不给道具，
+/// 而本模块只收有称号的成就，所以这一维恒为空。
+///
+/// 另有悬浮进度条（DrawBar）：追踪单个成就的进度（如「金曦S级精英杀手3 3/1000」）。
+/// Omni 的多功能工具栏不对外开放挂件接口，所以自己画一条无标题栏的可拖动小窗。
+/// 右键称号 →「在悬浮条追踪此成就」设定目标，/L9CHH bar 开关显示。
+///
 /// 接口（全公开，不写内存）：
 ///   UIState.Instance()->TitleList.IsTitleUnlocked(ushort)
 ///   UIState.Instance()->TitleController.SendTitleIdUpdate(ushort)
@@ -49,11 +58,17 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         Author   = "LKami9",
         Commands =
         [
-            new("CmdToggle", OmniCommandCatalog.FormatModule(nameof(LKami9TitleHelper), string.Empty)),
-            new("CmdSearch", OmniCommandCatalog.FormatModule(nameof(LKami9TitleHelper), "search <keyword>")),
-            new("CmdEquip",  OmniCommandCatalog.FormatModule(nameof(LKami9TitleHelper), "equip 123")),
-            new("CmdRandom", OmniCommandCatalog.FormatModule(nameof(LKami9TitleHelper), "random")),
-            new("CmdDetect", OmniCommandCatalog.FormatModule(nameof(LKami9TitleHelper), "detect")),
+            // 逐条声明，让设置页按「一行一条命令 + 独立复制按钮」展示。
+            // 声明串里带空格本身不会影响分发：RegisterShortCommand 会先 RemoveHandler
+            // 再 AddHandler，/L9CHH 的解析权始终在我们自己的 TryHandleCommand 手上。
+            new("CmdToggle", ShortCommand),
+            new("CmdSearch",  $"{ShortCommand} search <keyword>"),
+            new("CmdEquip",   $"{ShortCommand} equip 123"),
+            new("CmdRandom",  $"{ShortCommand} random"),
+            new("CmdDetect",  $"{ShortCommand} detect"),
+            new("CmdBar",     $"{ShortCommand} bar"),
+            new("CmdWindow",  $"{ShortCommand} window"),
+            new("CmdRefresh", $"{ShortCommand} refresh"),
         ],
     };
 
@@ -61,26 +76,41 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         new Dictionary<string, string>
         {
             ["Title"]       = "LKami9称号助手",
-            ["Description"] = "独立窗口：检索称号、一键佩戴、查看未解锁称号的获取方式。界面与配色跟随 Omni 本体主题。",
+            ["Description"] = "独立窗口：检索称号、一键佩戴、查看未解锁称号的获取方式，可把某个成就的进度钉在悬浮条上。界面与配色跟随 Omni 本体主题。",
 
-            ["CmdToggle"] = "打开 / 关闭窗口",
-            ["CmdSearch"] = "按关键词搜索",
-            ["CmdEquip"]  = "按 ID 佩戴称号",
-            ["CmdRandom"] = "随机佩戴已解锁称号",
-            ["CmdDetect"] = "立即检测已解锁称号",
+            ["CmdToggle"]  = "打开 / 关闭窗口",
+            ["CmdSearch"]  = "按关键词搜索",
+            ["CmdEquip"]   = "按 ID 佩戴称号",
+            ["CmdRandom"]  = "随机佩戴已解锁称号",
+            ["CmdDetect"]  = "立即检测已解锁称号",
+            ["CmdBar"]     = "显示 / 隐藏悬浮进度条",
+            ["CmdWindow"]  = "打开 / 关闭窗口（等价于不带参数）",
+            ["CmdRefresh"] = "重新读取称号数据表",
+
+            ["ShowBar"]    = "显示悬浮进度条",
+            ["BarWaiting"] = "进度读取中…",
+            ["BarCompleted"] = "已达成",
+            ["StatusBarOn"]  = "悬浮进度条已显示",
+            ["StatusBarOff"] = "悬浮进度条已隐藏",
+            ["StatusTrackNone"]    = "还没有追踪目标：右键称号 → 在悬浮条追踪此成就",
+            ["StatusTracking"]     = "已追踪：{0}",
+            ["StatusTrackCleared"] = "已取消悬浮条追踪",
 
             ["WindowTitle"] = "LKami9 称号助手",
-            ["CommandHelp"] = "LKami9 称号助手：/L9CHH [search 关键词|equip ID|random]",
+            ["ChatPrefix"]  = "[称号助手] {0}",
+            ["CommandHelp"] = "LKami9 称号助手：/L9CHH [search 关键词 | equip ID | random | detect | bar | window | refresh]",
 
-            ["SearchHint"]       = "搜索称号 / 成就 / 分类 / ID",
-            ["AllCategories"]    = "全部分类",
+            ["SearchHint"]       = "请输入成就/称号名称",
+            ["AllCategories"]    = "全部",
+            ["SortAchOrder"]     = "成就顺序",
+            ["SortTitleOrder"]   = "称号顺序",
+            ["SortPoints"]       = "点数",
+            ["SortName"]         = "名称",
+            ["ResetFilters"]     = "重置",
             ["DetectButton"]     = "检测",
-            ["ClearButton"]      = "清空",
             ["RandomButton"]     = "随机称号",
             ["OnlyUnlocked"]     = "仅已解锁",
             ["OnlyLocked"]       = "仅未解锁",
-            ["OnlyPrefix"]       = "仅前缀",
-            ["OnlySuffix"]       = "仅后缀",
             ["SortAscending"]    = "正序",
             ["Summary"]          = "共 {0} 个称号 · 已解锁 {1} · 当前 {2} 条",
             ["LastEquippedLine"] = "· 上次佩戴：{0}",
@@ -88,6 +118,8 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             ["EquipMenu"]      = "佩戴",
             ["WatchRemove"]    = "移出成就监视",
             ["WatchAdd"]       = "加入成就监视",
+            ["TrackAdd"]       = "在悬浮条追踪此成就",
+            ["TrackRemove"]    = "取消悬浮条追踪",
             ["CopyTitleName"]  = "复制称号名",
             ["Unfavorite"]     = "取消收藏",
             ["Favorite"]       = "收藏",
@@ -97,9 +129,7 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             ["NoAchievement"]  = "（数据表里没有关联成就，可能是特殊来源）",
             ["Watched"]        = "· 已监视",
 
-            ["PrefixLabel"]             = "前缀",
-            ["SuffixLabel"]             = "后缀",
-            ["TitleLabel"]              = "{0}    ({1} · {2})",
+            ["TitleLabel"]              = "{0}    · {1}",
             ["AchievementLine"]         = "获取：{0}",
             ["AchievementNamePart"]     = "【{0}】",
             ["AchievementCategoryPart"] = "   {0}",
@@ -115,12 +145,15 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             ["StatusCommandServiceMissing"] = "/L9CHH 注册失败：找不到命令服务。",
             ["StatusSearchDone"]            = "搜索「{0}」，命中 {1} 条。",
             ["StatusEquipUsage"]            = "用法：/L9CHH equip <称号ID>",
+            ["StatusEquipRange"]            = "称号 ID 超出范围（0 - {0}），已忽略。",
+            ["StatusDrawFailed"]            = "界面绘制出错：{0}（详情见 /xllog）",
             ["StatusSheetMissing"]          = "取不到称号 / 成就数据表。",
             ["StatusBuildFailed"]           = "载入失败：{0}",
             ["StatusWaitingForPlayer"]      = "等待角色载入后检测称号…",
             ["StatusUiStateUnavailable"]    = "无法读取称号数据：UIState 不可用。",
             ["StatusRequestingData"]        = "正在请求称号数据，收到后会自动完成检测…",
             ["StatusDetectFailed"]          = "检测失败：无法读取称号状态。",
+            ["StatusDetectTimeout"]         = "请求称号数据超时，请稍后再试（换个地图或重进游戏通常能好）。",
             ["StatusSnapshotLoadFailed"]    = "读取上次检测数据失败，请重新点击「立即检测」。",
             ["StatusSnapshotSaveFailed"]    = "检测完成，但保存本地数据失败。",
             ["StatusWatchRemoved"]          = "已移出成就监视。",
@@ -142,6 +175,9 @@ public sealed class LKami9TitleHelper : OmniModuleBase
     private const string CollapseId    = "###LKami9TitleCollapse";
     private const string CloseId       = "###LKami9TitleClose";
     private const string ShortCommand  = "/L9CHH";
+
+    /// <summary>解锁检测最多轮询多少次（每次 500ms，约 10 秒）后放弃，避免无限重试。</summary>
+    private const int MaxUnlockDetectAttempts = 20;
     private const string UnlockSnapshotFileName = "LKami9TitleHelper.unlocked.json";
     private ICommandManager shortCommandManager;
     private bool shortCommandRegistered;
@@ -151,6 +187,10 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
 
     private Settings config = new();
+
+    /// <summary>一条成就的奖励信息。用 record struct 而不是长元组，字段多了容易看串。</summary>
+    private readonly record struct AchInfo(
+        string Name, string Desc, string Cat, string Kind, uint KindId, byte Points, uint AchId);
 
     private sealed class TitleEntry
     {
@@ -162,6 +202,8 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         public string AchName = string.Empty;
         public string AchDesc = string.Empty;
         public string AchCat  = string.Empty;
+        public string AchKind = string.Empty;   // 大类（AchievementKind）名，如 任务 / 战斗
+        public uint   AchKindId;                // 大类行 ID，筛选与排序都用 ID，不用名字
         public byte   AchPoints;
         public uint   AchId;
         public bool   Unlocked;
@@ -182,7 +224,7 @@ public sealed class LKami9TitleHelper : OmniModuleBase
     private int page = 1;
     private int jumpPage = 1;
     private readonly List<uint> expanded = [];
-    private readonly List<string> categories = [];
+    private readonly List<(uint Id, string Name)> kinds = [];
 
     private bool   built;
     private string search  = string.Empty;
@@ -191,6 +233,15 @@ public sealed class LKami9TitleHelper : OmniModuleBase
     private string   statusKey  = "StatusIdle";
     private object[] statusArgs = Array.Empty<object>();
     private bool     statusBad;
+
+    /// <summary>错误态文字颜色。与其它模块（农村人助手等）用同一个红，正常态沿用主题文字色。</summary>
+    private static readonly System.Numerics.Vector4 StatusErrorColor = new(0.95f, 0.45f, 0.45f, 1f);
+
+    /// <summary>排序下拉的词条键。索引与 SortMode 取值一一对应。</summary>
+    private static readonly string[] SortKeys =
+    [
+        "SortAchOrder", "SortTitleOrder", "SortPoints", "SortName",
+    ];
 
     private string StatusText => string.Format(OmniLoc.Get(this, this.statusKey), this.statusArgs);
 
@@ -203,14 +254,11 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
     private bool    unlockedOnly;
     private bool    lockedOnly;
-    private bool    prefixOnly;
-    private bool    suffixOnly;
     private int     unlockedCount;
 
     private bool                 collapsed;
     private bool                 resizePending;
     private System.Numerics.Vector2 expandedSize = new(820f, 560f);
-    private System.Numerics.Vector2 lastPos;
 
     #region 生命周期
 
@@ -219,8 +267,8 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         var uiBuilder = DalamudServices.PluginInterface.UiBuilder;
         var framework = DalamudServices.Framework;
 
-        activation.OnStopping(() => uiBuilder.Draw -= this.DrawWindow);
-        uiBuilder.Draw += this.DrawWindow;
+        activation.OnStopping(() => uiBuilder.Draw -= this.DrawAll);
+        uiBuilder.Draw += this.DrawAll;
 
         activation.OnStopping(() => framework.Update -= this.OnFrameworkUpdate);
         framework.Update += this.OnFrameworkUpdate;
@@ -230,6 +278,7 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         this.nextUnlockDetectionCheck   = DateTime.MinValue;
         this.nextUnlockDetectionRequest = DateTime.MinValue;
 
+        this.NormalizeConfig();
         this.MigrateConfig();
         this.RefreshFavoriteCache();
 
@@ -258,12 +307,22 @@ public sealed class LKami9TitleHelper : OmniModuleBase
                 return;
             }
 
+            // 宿主可能已按 Info.Commands 注册过同名命令。此时直接 AddHandler 会失败，
+            // 之后 /L9CHH 落到宿主那个只认精确匹配的处理器上：单独敲有反应，
+            // 带 random 这种参数就完全没人处理（表现为「没反应」）。
+            // 先移除再注册，确保所有输入都进到我们自己的 TryHandleCommand。
+            try { this.shortCommandManager.RemoveHandler(ShortCommand); } catch { }
+
             this.shortCommandRegistered = this.shortCommandManager.AddHandler(
                 ShortCommand,
                 new CommandInfo(this.OnShortCommand)
                 {
                     HelpMessage = OmniLoc.Get(this, "CommandHelp"),
                 });
+
+            if (!this.shortCommandRegistered)
+                DalamudServices.PluginLog.Warning(
+                    $"[LKami9TitleHelper] {ShortCommand} 注册失败，短命令不可用（多半被别的插件占用）");
         }
         catch (Exception ex)
         {
@@ -286,21 +345,42 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
     public override bool ResetSettings()
     {
-        this.config.WindowOpen = false;
-        this.config.Ascending  = true;
-        this.config.ScanOnOpen = false;
-        this.config.DockToOmni = true;
-        this.config.AutoExpandLocked = false;
-        this.config.PageSize = 100;
-        this.collapsed         = false;
-        this.resizePending     = true;
-        return true;
+        var changed = false;
+
+        if (this.config.WindowOpen)       { this.config.WindowOpen       = false; changed = true; }
+        if (!this.config.Ascending)       { this.config.Ascending        = true;  changed = true; }
+        if (this.config.ScanOnOpen)       { this.config.ScanOnOpen       = false; changed = true; }
+        if (!this.config.DockToOmni)      { this.config.DockToOmni       = true;  changed = true; }
+        if (this.config.AutoExpandLocked) { this.config.AutoExpandLocked = false; changed = true; }
+        if (this.config.PageSize != 100)  { this.config.PageSize         = 100;   changed = true; }
+        // 筛选条件一并归零（名称 / 大类 / 排序）
+        if (this.config.KindFilter != 0 || this.config.SortMode != 0 ||
+            !string.IsNullOrEmpty(this.config.CategoryFilter) || this.search.Length > 0)
+        {
+            this.config.KindFilter     = 0;
+            this.config.SortMode       = 0;
+            this.config.CategoryFilter = string.Empty;
+            this.search                = string.Empty;
+            changed = true;
+        }
+        // Favorites 是用户数据，重置设置时保留
+
+        this.collapsed     = false;
+        this.resizePending = true;
+        if (changed) this.Rebuild();
+
+        // 按官方规范：没有实际变更时必须返回 false，否则宿主会白白写一次盘
+        return changed;
     }
 
     public override bool TryHandleCommand(string arguments)
     {
         var text = (arguments ?? string.Empty).Trim();
-        if (text.Length == 0) { this.ToggleWindow(true); return true; }
+
+        // 宿主到底传了什么参数，日志里留一条，命令行为不对时先看这里
+        DalamudServices.PluginLog.Debug($"[LKami9TitleHelper] command arg=\"{text}\"");
+
+        if (text.Length == 0) { this.ToggleWindow(!this.config.WindowOpen); return true; }
 
         var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var cmd   = parts[0].ToLowerInvariant();
@@ -314,29 +394,52 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
             case "refresh":
                 this.EnsureDataReady(force: true);
-                this.ToggleWindow(true);
+                this.PrintStatusToChat();
                 return true;
 
             case "search":
+                // 搜索本身就是要看结果，这里保留开窗
                 this.EnsureDataReady();
                 this.search = arg;
                 this.Rebuild();
-                this.ToggleWindow(true);
                 this.SetStatus("StatusSearchDone", false, arg, this.view.Count);
+                this.ToggleWindow(true);
                 return true;
 
             case "random":
+                // 不强制开窗：命令应该能后台执行，结果写聊天栏。
+                // 但数据得先就绪，否则 all 为空会误报「没有可用的已解锁称号」。
+                this.EnsureDataReady();
                 this.EquipRandom();
-                this.ToggleWindow(true);
+                this.PrintStatusToChat();
                 return true;
 
             case "detect":
+                this.EnsureDataReady();
                 this.RequestUnlockDetection();
+                this.PrintStatusToChat();
                 return true;
 
             case "equip":
-                if (!uint.TryParse(arg, out var id)) { this.SetStatus("StatusEquipUsage", true); return true; }
+                if (!uint.TryParse(arg, out var id))
+                {
+                    this.SetStatus("StatusEquipUsage", true);
+                    this.PrintStatusToChat();
+                    return true;
+                }
+
+                this.EnsureDataReady();
                 this.Equip(id);
+                this.PrintStatusToChat();
+                return true;
+
+            case "bar":
+                this.config.ShowBar = !this.config.ShowBar;
+                if (this.config.ShowBar && this.config.TrackAchId == 0)
+                    this.SetStatus("StatusTrackNone", true);
+                else
+                    this.SetStatus(this.config.ShowBar ? "StatusBarOn" : "StatusBarOff");
+                this.PrintStatusToChat();
                 return true;
 
             default:
@@ -344,21 +447,138 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         }
     }
 
-    /// <summary>旧配置迁移：v2.13 起取消自动解锁扫描，改为手动检测。</summary>
+    /// <summary>
+    /// 成就分类下拉。按 AchievementKind（大类）的 RowId 筛——细分类在不同大类下会重名
+    /// （General / Dungeons / Currency / Seasonal Events 都是），按名字筛会串类。
+    /// </summary>
+    private void DrawKindCombo(float width)
+    {
+        var preview = this.config.KindFilter == 0
+            ? OmniLoc.Get(this, "AllCategories")
+            : this.KindName(this.config.KindFilter);
+
+        if (!OmniControls.BeginCombo("##titlekind", preview, width)) return;
+
+        if (ImGui.Selectable(OmniLoc.Get(this, "AllCategories"), this.config.KindFilter == 0))
+        {
+            this.config.KindFilter = 0;
+            this.page = 1;
+            this.Rebuild();
+            ImGui.CloseCurrentPopup();   // Selectable 不会自动收下拉，MenuItem 才会
+        }
+
+        for (var index = 0; index < this.kinds.Count; index++)
+        {
+            var (id, name) = this.kinds[index];
+            // 带 index 后缀，避免同名项 ID 撞车
+            if (!ImGui.Selectable($"{name}##titlekind{index}", this.config.KindFilter == id)) continue;
+            this.config.KindFilter = id;
+            this.page = 1;
+            this.Rebuild();
+            ImGui.CloseCurrentPopup();
+        }
+
+        ImGui.EndCombo();
+    }
+
+    /// <summary>排序下拉：成就顺序 / 称号顺序 / 点数 / 名称。</summary>
+    private void DrawSortCombo(float width)
+    {
+        var current = Math.Clamp(this.config.SortMode, 0, SortKeys.Length - 1);
+        if (!OmniControls.BeginCombo("##titlesort", OmniLoc.Get(this, SortKeys[current]), width)) return;
+
+        for (var index = 0; index < SortKeys.Length; index++)
+        {
+            var text = $"{OmniLoc.Get(this, SortKeys[index])}##titlesort{index}";
+            if (!ImGui.Selectable(text, this.config.SortMode == index)) continue;
+            this.config.SortMode = index;
+            this.page = 1;
+            this.Rebuild();
+            ImGui.CloseCurrentPopup();
+        }
+
+        ImGui.EndCombo();
+    }
+
+    /// <summary>按大类 RowId 取显示名；取不到就退回「全部」，避免下拉显示空白。</summary>
+    private string KindName(uint id)
+    {
+        foreach (var (kindId, name) in this.kinds)
+        {
+            if (kindId == id) return name;
+        }
+
+        return OmniLoc.Get(this, "AllCategories");
+    }
+
+    /// <summary>重置筛选条件（名称 / 分类 / 排序 / 两个开关），不动收藏和窗口状态。</summary>
+    private void ResetFilters()
+    {
+        this.search                = string.Empty;
+        this.config.KindFilter     = 0;
+        this.config.SortMode       = 0;
+        this.config.CategoryFilter = string.Empty;   // 遗留键，一并清掉
+        this.unlockedOnly          = false;
+        this.lockedOnly            = false;
+        this.page                  = 1;
+        this.Rebuild();
+    }
+
+    /// <summary>
+    /// 配置里的引用类型可能是显式 null（用户手改过配置文件，或旧版写过 null），
+    /// 用之前统一兜底，否则一进 OnStart 就 NRE，整个模块启用失败。
+    /// </summary>
+    private void NormalizeConfig()
+    {
+        this.config.Favorites      ??= [];
+        this.config.CategoryFilter ??= string.Empty;
+
+        if (this.config.SortMode is < 0 or > 3) this.config.SortMode = 0;
+    }
+
+    /// <summary>旧配置迁移：按 ConfigVersion 逐级递进，每一级只处理自己那一档。</summary>
     private void MigrateConfig()
     {
-        if (this.config.ConfigVersion >= 5) return;
+        if (this.config.ConfigVersion >= 6) return;
 
-        if (this.config.ConfigVersion < 2)
+        var from = this.config.ConfigVersion;
+
+        if (from < 2)
         {
             this.config.DockToOmni  = false;
             if (this.config.PageSize > 60) this.config.PageSize = 40;
         }
 
-        this.config.ScanOnOpen       = false;
-        this.config.AutoExpandLocked = false;
-        this.config.PageSize         = 100;
-        this.config.ConfigVersion    = 5;
+        if (from < 5)
+        {
+            this.config.ScanOnOpen       = false;
+            this.config.AutoExpandLocked = false;
+            this.config.PageSize         = 100;
+        }
+
+        if (from < 6)
+        {
+            // v6：分类筛选由「细分类名」改为「大分类 RowId」。旧值是名字，和 Kind 体系对不上，
+            // 而且同名细分类本来就会串类，与其猜一个不如归零让用户重选。
+            this.config.KindFilter     = 0;
+            this.config.SortMode       = 0;
+            this.config.CategoryFilter = string.Empty;
+        }
+
+        this.config.ConfigVersion = 6;
+    }
+
+    /// <summary>命令路径的反馈：只写聊天栏，不强制开窗。窗口开着时状态行照旧更新。</summary>
+    private void PrintStatusToChat()
+    {
+        try
+        {
+            DalamudServices.ChatGUI.Print(string.Format(OmniLoc.Get(this, "ChatPrefix"), this.StatusText));
+        }
+        catch (Exception exception)
+        {
+            DalamudServices.PluginLog.Debug(exception, "[LKami9TitleHelper] 命令反馈打印失败");
+        }
     }
 
     private void ToggleWindow(bool open)
@@ -388,7 +608,7 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             var titles       = DalamudServices.DataManager.GetExcelSheet<Title>();
             if (achievements == null || titles == null) { this.SetStatus("StatusSheetMissing", true); return; }
 
-            var byTitle = new Dictionary<uint, (string Name, string Desc, string Cat, byte Points, uint AchId)>(achievements.Count);
+            var byTitle = new Dictionary<uint, AchInfo>(achievements.Count);
             foreach (var ach in achievements)
             {
                 try
@@ -396,9 +616,31 @@ public sealed class LKami9TitleHelper : OmniModuleBase
                     var tid = ach.Title.RowId;
                     if (tid == 0 || byTitle.ContainsKey(tid)) continue;
 
-                    var cat = string.Empty;
-                    try { cat = ach.AchievementCategory.ValueNullable?.Name.ToString() ?? string.Empty; } catch { }
-                    byTitle[tid] = (ach.Name.ToString(), Condense(ach.Description.ToString()), cat, ach.Points, ach.RowId);
+                    // 分类有两级：AchievementCategory（细）与 AchievementKind（大）。
+                    // 细分类名在不同大类下会重名（General / Dungeons / Currency…），
+                    // 所以筛选一律用 Kind 的 RowId，名字只用来显示。
+                    var cat    = string.Empty;
+                    var kind   = string.Empty;
+                    var kindId = 0u;
+                    try
+                    {
+                        var catRow = ach.AchievementCategory.ValueNullable;
+                        if (catRow.HasValue)
+                        {
+                            cat = catRow.Value.Name.ToString();
+                            var kindRef = catRow.Value.AchievementKind;
+                            kindId = kindRef.RowId;
+                            kind   = kindRef.ValueNullable?.Name.ToString() ?? string.Empty;
+                        }
+                    }
+                    catch { }
+
+                    // 奖励：成就的 Title 与 Item 基本互斥（给称号的通常不给道具），
+                    // 而本模块只收有称号的成就，所以这里不读 Item。
+
+                    byTitle[tid] = new AchInfo(
+                        ach.Name.ToString(), Condense(ach.Description.ToString()),
+                        cat, kind, kindId, ach.Points, ach.RowId);
                 }
                 catch { }
             }
@@ -422,11 +664,13 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
                     if (byTitle.TryGetValue(t.RowId, out var a))
                     {
-                        e.AchName   = a.Name;
-                        e.AchDesc   = a.Desc;
-                        e.AchCat    = a.Cat;
-                        e.AchPoints = a.Points;
-                        e.AchId     = a.AchId;
+                        e.AchName       = a.Name;
+                        e.AchDesc       = a.Desc;
+                        e.AchCat        = a.Cat;
+                        e.AchKind       = a.Kind;
+                        e.AchKindId     = a.KindId;
+                        e.AchPoints     = a.Points;
+                        e.AchId         = a.AchId;
                     }
 
                     PrepareEntry(e);
@@ -443,12 +687,16 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             return;
         }
 
-        this.categories.Clear();
-        this.categories.AddRange(this.all
-            .Select(x => x.AchCat)
-            .Where(x => !string.IsNullOrWhiteSpace(x))
+        this.kinds.Clear();
+        this.kinds.AddRange(this.all
+            .Where(x => x.AchKindId != 0 && !string.IsNullOrWhiteSpace(x.AchKind))
+            .Select(x => (x.AchKindId, x.AchKind))
             .Distinct()
-            .OrderBy(x => x, StringComparer.Ordinal));
+            .OrderBy(x => x.Item1));
+
+        // 大类筛选里存着的 ID 可能来自旧数据版本，找不到就归零，否则列表会莫名全空
+        if (this.config.KindFilter != 0 && !this.kinds.Exists(x => x.Id == this.config.KindFilter))
+            this.config.KindFilter = 0;
 
         this.built = true;
         this.LoadUnlockSnapshot();
@@ -460,12 +708,13 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
     private void PrepareEntry(TitleEntry e)
     {
-        var kind = e.IsPrefix ? OmniLoc.Get(this, "PrefixLabel") : OmniLoc.Get(this, "SuffixLabel");
-        var id   = e.Id.ToString();
+        // 不再显示前后缀：国服客户端上 Title.IsPrefix 恒为 true，显示出来是错的。
+        // 字段仍保留在 TitleEntry 里，等能正确读取时再接回来。
+        var id = e.Id.ToString();
 
-        e.Label     = string.Format(OmniLoc.Get(this, "TitleLabel"), e.Name, kind, id);
+        e.Label     = string.Format(OmniLoc.Get(this, "TitleLabel"), e.Name, id);
         e.SearchKey = string.Concat(e.Name, "\n", e.NameF, "\n", e.AchName, "\n",
-            e.AchDesc, "\n", e.AchCat, "\n", id);
+            e.AchDesc, "\n", e.AchKind, "\n", e.AchCat, "\n", id);
 
         if (e.AchName.Length > 0 || e.AchDesc.Length > 0)
         {
@@ -473,7 +722,11 @@ public sealed class LKami9TitleHelper : OmniModuleBase
                 ? string.Format(OmniLoc.Get(this, "AchievementNamePart"), e.AchName)
                 : string.Empty;
             var line = string.Format(OmniLoc.Get(this, "AchievementLine"), namePart);
-            if (e.AchCat.Length > 0) line += string.Format(OmniLoc.Get(this, "AchievementCategoryPart"), e.AchCat);
+            // 大类 / 细分类一起显示：细分类在不同大类下会重名，单看细分类无法区分
+            var catText = e.AchKind.Length > 0 && e.AchCat.Length > 0
+                ? $"{e.AchKind} / {e.AchCat}"
+                : (e.AchKind.Length > 0 ? e.AchKind : e.AchCat);
+            if (catText.Length > 0) line += string.Format(OmniLoc.Get(this, "AchievementCategoryPart"), catText);
             if (e.AchPoints > 0) line += string.Format(OmniLoc.Get(this, "AchievementPointsPart"), e.AchPoints);
             e.AchievementLine = line;
         }
@@ -504,6 +757,8 @@ public sealed class LKami9TitleHelper : OmniModuleBase
     private unsafe void RequestUnlockDetection()
     {
         this.EnsureDataReady();
+        this.unlockDetectAttempts = 0;   // 每次手动触发都重新计数
+
         if (!DalamudServices.PlayerState.IsLoaded)
         {
             this.unlockDetectionPending = true;
@@ -565,6 +820,13 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             var snapshot = JsonSerializer.Deserialize<LKami9TitleUnlockSnapshot>(File.ReadAllText(path));
             if (snapshot?.UnlockedTitleIds == null) return;
 
+            if (snapshot.Version != LKami9TitleUnlockSnapshot.CurrentVersion)
+            {
+                DalamudServices.PluginLog.Warning(
+                    $"[LKami9TitleHelper] snapshot version {snapshot.Version} != {LKami9TitleUnlockSnapshot.CurrentVersion}, ignored");
+                return;
+            }
+
             var ids = snapshot.UnlockedTitleIds.ToHashSet();
             foreach (var entry in this.all)
             {
@@ -620,6 +882,11 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
     private readonly Dictionary<uint, (uint Cur, uint Max)> progress = [];
     private double nextProgressRequest;
+    private double nextTrackRequest;
+    private double nextDrawErrorLog;
+    private int    unlockDetectAttempts;
+    /// <summary>Begin 已调用、End 还没调用。异常路径靠它补收尾，避免 ImGui 窗口栈失衡。</summary>
+    private bool pendingWindowEnd;
     private readonly Dictionary<ushort, bool> watchedCache = [];
     private double nextWatchedRefresh;
 
@@ -711,20 +978,36 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
     private void EquipRandom()
     {
-        TitleEntry pick = null;
-        var candidates = 0;
-
+        var unlocked = new List<TitleEntry>(this.all.Count);
         foreach (var e in this.all)
         {
-            if (!e.Unlocked || e.Id == this.lastRandomId) continue;
-            candidates++;
-            if (Random.Shared.Next(candidates) == 0) pick = e;
+            if (e.Unlocked) unlocked.Add(e);
         }
 
-        if (pick == null)
+        if (unlocked.Count == 0)
         {
             this.SetStatus("StatusNoUnlocked", true);
             return;
+        }
+
+        TitleEntry pick;
+        if (unlocked.Count == 1)
+        {
+            // 只有一个已解锁称号时必须直接用它。老逻辑无差别排除 lastRandomId，
+            // 这种账号点「随机称号」会误报「没有可用的已解锁称号」。
+            pick = unlocked[0];
+        }
+        else
+        {
+            // 蓄水池抽样，尽量避开上一次随机到的那一个
+            var candidates = 0;
+            pick = unlocked[0];
+            foreach (var e in unlocked)
+            {
+                if (e.Id == this.lastRandomId) continue;
+                candidates++;
+                if (Random.Shared.Next(candidates) == 0) pick = e;
+            }
         }
 
         this.lastRandomId = pick.Id;
@@ -736,6 +1019,14 @@ public sealed class LKami9TitleHelper : OmniModuleBase
     {
         try
         {
+            // 称号 ID 是 ushort 范围。不校验会让下面的 (ushort) 强转静默截断：
+            // /L9CHH equip 65537 会变成"检查并佩戴称号 1"，用户完全看不出戴错了。
+            if (id == 0 || id > ushort.MaxValue)
+            {
+                this.SetStatus("StatusEquipRange", true, ushort.MaxValue);
+                return;
+            }
+
             var ui = UIState.Instance();
             if (ui == null) { this.SetStatus("StatusNotInGame", true); return; }
 
@@ -767,25 +1058,32 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
             if (this.unlockedOnly && !ok) continue;
             if (this.lockedOnly && ok) continue;
-            if (this.prefixOnly && !e.IsPrefix) continue;
-            if (this.suffixOnly && e.IsPrefix) continue;
             if (kw.Length > 0 && !e.SearchKey.Contains(kw, StringComparison.OrdinalIgnoreCase)) continue;
 
-            if (this.config.CategoryFilter.Length > 0 &&
-                !string.Equals(e.AchCat, this.config.CategoryFilter, StringComparison.Ordinal))
-                continue;
+            // 分类按 Kind（大类）的 RowId 筛；按名字筛会把不同大类下的同名细分类串在一起
+            if (this.config.KindFilter != 0 && e.AchKindId != this.config.KindFilter) continue;
 
             this.view.Add(e);
         }
 
-        // 收藏优先，其次按 Order
+        // 收藏优先，其余按 SortMode（成就顺序 / 称号顺序 / 点数 / 名称）
         this.view.Sort((a, b) =>
         {
             var fa = this.favoriteIds.Contains(a.Id);
             var fb = this.favoriteIds.Contains(b.Id);
             if (fa != fb) return fa ? -1 : 1;
 
-            return this.config.Ascending ? a.Order.CompareTo(b.Order) : b.Order.CompareTo(a.Order);
+            var cmp = this.config.SortMode switch
+            {
+                1 => a.Order.CompareTo(b.Order),                                        // 称号顺序
+                2 => a.AchPoints.CompareTo(b.AchPoints),                                // 成就点数
+                3 => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase), // 称号名称
+                _ => a.AchId.CompareTo(b.AchId),                                        // 成就顺序（数据表顺序）
+            };
+
+            if (cmp == 0) cmp = a.Id.CompareTo(b.Id);   // 同值时固定按称号 ID，避免顺序抖动
+
+            return this.config.Ascending ? cmp : -cmp;
         });
     }
 
@@ -835,12 +1133,24 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
             if (!ui->TitleList.DataReceived)
             {
+                // 必须有上限：客户端在部分状态下不会回称号数据，无限重试会永久轮询 + 刷日志
+                if (++this.unlockDetectAttempts > MaxUnlockDetectAttempts)
+                {
+                    this.unlockDetectionPending = false;
+                    this.SetStatus("StatusDetectTimeout", true);
+                    return;
+                }
+
                 if (DateTime.UtcNow >= this.nextUnlockDetectionRequest)
                 {
                     try { ui->TitleList.RequestTitleList(); } catch { }
                     this.nextUnlockDetectionRequest = DateTime.UtcNow.AddSeconds(2);
-                    DalamudServices.PluginLog.Information(
-                        $"[LKami9TitleHelper] manual detect waiting: received=false, requested={ui->TitleList.DataRequested}, pending={ui->TitleList.DataPending}");
+
+                    // 只在开头和每 5 次记一条，别让一次失败把日志刷满
+                    if (this.unlockDetectAttempts == 1 || this.unlockDetectAttempts % 5 == 0)
+                        DalamudServices.PluginLog.Information(
+                            $"[LKami9TitleHelper] detect waiting #{this.unlockDetectAttempts}: " +
+                            $"received=false, requested={ui->TitleList.DataRequested}, pending={ui->TitleList.DataPending}");
                 }
                 return;
             }
@@ -953,6 +1263,194 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             ImGui.GetColorU32(Opaque(color)), radius);
     }
 
+    /// <summary>每帧绘制入口：主窗口 + 悬浮进度条。两边各兜一层，一边挂掉不影响另一边。</summary>
+    private void DrawAll()
+    {
+        try
+        {
+            this.DrawWindow();
+        }
+        catch (Exception exception)
+        {
+            // 如果异常发生在 Begin 之后，End 就被跳过了，窗口栈失衡会让之后每一帧
+            // 布局都错位（内容下移、控件被切）。这里补上收尾，让故障只影响当前帧。
+            if (this.pendingWindowEnd)
+            {
+                this.pendingWindowEnd = false;
+                try { ImGui.End(); } catch { /* 已经关了就算了 */ }
+            }
+
+            this.LogDrawFailure(exception, "DrawWindow");
+        }
+
+        try
+        {
+            this.DrawBar();
+        }
+        catch (Exception exception)
+        {
+            this.LogDrawFailure(exception, "DrawBar");
+        }
+    }
+
+    /// <summary>
+    /// 绘制期异常统一记录。每帧都可能重复抛，所以按 5 秒节流，
+    /// 否则一次布局故障就会把日志刷满。
+    /// </summary>
+    private void LogDrawFailure(Exception exception, string stage)
+    {
+        try
+        {
+            var now = ImGui.GetTime();
+            if (now < this.nextDrawErrorLog) return;
+            this.nextDrawErrorLog = now + 5.0;
+            DalamudServices.PluginLog.Error(exception, $"[LKami9TitleHelper] {stage} failed");
+        }
+        catch
+        {
+            // 记日志本身失败就算了，不要在绘制路径里再抛一次
+        }
+    }
+
+    /// <summary>
+    /// 悬浮进度条：追踪**单个**成就的进度（例如「金曦S级精英杀手3 3/1000」）。
+    /// Omni 的多功能工具栏没有对外开放的挂件接口，所以自己画一条无标题栏、可拖动的小窗。
+    ///
+    /// 进度的读法见 TryGetProgress：游戏一次只保留一个成就的进度槽（ProgressAchievementId），
+    /// 所以必须隔几秒主动 RequestProgress 一次，否则数字一直停在第一次读到的值。
+    /// </summary>
+    private void DrawBar()
+    {
+        if (!this.config.ShowBar || this.config.TrackAchId == 0) return;
+
+        this.EnsureDataReady();
+
+        var entry = this.FindByAchId(this.config.TrackAchId);
+        if (entry == null) return;
+
+        var tokens = OmniTheme.Tokens;
+        var barW   = OmniTheme.Scale(190f);
+        var barH   = OmniTheme.Scale(7f);
+
+        // 每 5 秒重新拉一次：先丢掉旧缓存，再请求，等游戏回填 ProgressCurrent。
+        // 已解锁的成就没必要再拉进度。
+        var now = ImGui.GetTime();
+        if (!entry.Unlocked && now >= this.nextTrackRequest)
+        {
+            this.nextTrackRequest = now + 5.0;
+            this.progress.Remove(this.config.TrackAchId);
+            this.RequestProgress(this.config.TrackAchId);
+        }
+
+        uint cur = 0;
+        uint max = 0;
+        var hasProgress = !entry.Unlocked && this.TryGetProgress(this.config.TrackAchId, out cur, out max);
+        var ratio       = entry.Unlocked
+            ? 1f
+            : hasProgress && max > 0 ? Math.Clamp(cur / (float)max, 0f, 1f) : 0f;
+
+        // 首次显示时放左上角，之后位置由配置记着
+        if (!this.config.BarPosSet)
+        {
+            var viewport = ImGui.GetMainViewport();
+            this.config.BarX = viewport.WorkPos.X + OmniTheme.Scale(48f);
+            this.config.BarY = viewport.WorkPos.Y + OmniTheme.Scale(48f);
+            this.config.BarPosSet = true;
+        }
+
+        var barPos = new System.Numerics.Vector2(this.config.BarX, this.config.BarY);
+
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar |
+            ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking |
+            ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoNav |
+            ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoBringToFrontOnFocus;
+
+        ImGui.SetNextWindowPos(barPos, ImGuiCond.Always);
+        ImGui.SetNextWindowBgAlpha(0.88f);
+
+        using var style = new OmniStyleScope();
+        PushOmniStyle(style);
+
+        // 主窗口的 WindowPadding 是 0（内容自己撑边），悬浮条需要留白，这里覆盖回来。
+        // 注意要在 PushOmniStyle 之后压，后压的生效；End 之后先弹这一个。
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,
+            new System.Numerics.Vector2(OmniTheme.Scale(10f), OmniTheme.Scale(7f)));
+
+        var open = true;
+        if (ImGui.Begin("###LKami9TitleBar", ref open, flags))
+        {
+            // 无标题栏的窗口 ImGui 不会自己拖，这里手动累计鼠标位移
+            if (ImGui.IsWindowHovered() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+            {
+                barPos += ImGui.GetIO().MouseDelta;
+                this.config.BarX = barPos.X;
+                this.config.BarY = barPos.Y;
+            }
+
+            ImGui.TextColored(Opaque(tokens.Text), entry.Name);
+
+            if (entry.Unlocked)
+                ImGui.TextDisabled(OmniLoc.Get(this, "BarCompleted"));
+            else if (hasProgress && max > 0)
+                ImGui.TextColored(Opaque(tokens.Text) with { W = tokens.Text.W * 0.75f },
+                    string.Format(OmniLoc.Get(this, "Progress"), cur, max));
+            else
+                ImGui.TextDisabled(OmniLoc.Get(this, "BarWaiting"));
+
+            ImGui.Dummy(new System.Numerics.Vector2(0f, OmniTheme.Scale(2f)));
+
+            var p     = ImGui.GetCursorScreenPos();
+            var draw  = ImGui.GetWindowDrawList();
+            var round = barH * 0.5f;
+
+            // 底槽用文字色压到低透明度：ThemeTokens.Border 在深色主题下和背景几乎同色，看不见
+            var track = tokens.Text with { W = tokens.Text.W * 0.22f };
+
+            draw.AddRectFilled(p, p + new System.Numerics.Vector2(barW, barH),
+                ImGui.GetColorU32(track), round);
+
+            if (ratio > 0f)
+            {
+                draw.AddRectFilled(p, p + new System.Numerics.Vector2(barW * ratio, barH),
+                    ImGui.GetColorU32(Opaque(tokens.Accent)), round);
+            }
+
+            ImGui.Dummy(new System.Numerics.Vector2(barW, barH));
+        }
+
+        ImGui.End();
+        ImGui.PopStyleVar();
+    }
+
+    /// <summary>按成就 ID 找对应的称号条目；找不到返回 null（数据表换了版本也会走到这里）。</summary>
+    private TitleEntry? FindByAchId(uint achId)
+    {
+        foreach (var e in this.all)
+        {
+            if (e.AchId == achId) return e;
+        }
+
+        return null;
+    }
+
+    /// <summary>把某个成就钉到悬浮条上；对同一项再点一次就取消。</summary>
+    private void ToggleTrack(uint achId, string achName)
+    {
+        if (this.config.TrackAchId == achId)
+        {
+            this.config.TrackAchId = 0;
+            this.SetStatus("StatusTrackCleared");
+            return;
+        }
+
+        this.config.TrackAchId = achId;
+        this.config.ShowBar    = true;
+        this.progress.Remove(achId);
+        this.RequestProgress(achId);
+        this.SetStatus("StatusTracking", false, achName);
+    }
+
     private unsafe void DrawWindow()
     {
         if (!this.config.WindowOpen) return;
@@ -960,11 +1458,23 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         var viewport = ImGui.GetMainViewport();
         var open     = this.config.WindowOpen;
 
+        // 折叠 ↔ 展开的过渡里 expandedSize 有可能被记成折叠时的小尺寸，之后展开就是个
+        // 又窄又矮的畸形窗口。低于主窗口最小值一律重置回默认尺寸。
+        var mainMin = OmniTheme.MainWindowMinSize();
+        if (this.expandedSize.X < mainMin.X || this.expandedSize.Y < mainMin.Y)
+            this.expandedSize = new System.Numerics.Vector2(820f, 560f);
+
         var targetSize = this.collapsed
             ? new System.Numerics.Vector2(OmniTheme.Scale(420f), OmniTheme.TitleBarHeight() + OmniTheme.Scale(14f))
             : OmniTheme.ClampWindowSize(this.expandedSize);
 
-        ImGui.SetNextWindowSizeConstraints(OmniTheme.MainWindowMinSize(), viewport.WorkSize);
+        // 折叠时高度只有标题栏那么一点，绝不能用展开态的最小尺寸约束，
+        // 否则 ImGui 会把高度顶回主窗口最小值 —— 表现为「折叠了但还是很大一块」。
+        var minSize = this.collapsed
+            ? new System.Numerics.Vector2(OmniTheme.Scale(240f), OmniTheme.TitleBarHeight() + OmniTheme.Scale(6f))
+            : mainMin;
+
+        ImGui.SetNextWindowSizeConstraints(minSize, viewport.WorkSize);
 
         if (this.resizePending)
         {
@@ -1009,11 +1519,11 @@ public sealed class LKami9TitleHelper : OmniModuleBase
                 ImGuiWindowFlags.NoDocking  | ImGuiWindowFlags.NoScrollbar |
                 ImGuiWindowFlags.NoBringToFrontOnFocus))
         {
+            this.pendingWindowEnd = true;
             self = ImGuiP.GetCurrentWindow();
 
             var framePos  = ImGui.GetWindowPos();
             var frameSize = ImGui.GetWindowSize();
-            this.lastPos  = framePos;
             var tokens    = OmniTheme.Tokens;
             var radius    = OmniTheme.Scale(tokens.BorderRadius);
             var draw = ImGui.GetWindowDrawList();
@@ -1072,11 +1582,26 @@ public sealed class LKami9TitleHelper : OmniModuleBase
                     ImGui.SetCursorScreenPos(contentPos);
                     ImGui.BeginChild("###LKami9TitleContent", contentSize, false,
                         ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-                    FillCurrentWindow(panel, radius);
-                    this.DrawContent();
-                    ImGui.EndChild();
+                    try
+                    {
+                        FillCurrentWindow(panel, radius);
+                        this.DrawContent();
+                    }
+                    catch (Exception exception)
+                    {
+                        // 画到一半抛异常就会跳过 EndChild，ImGui 的窗口栈从此失衡，
+                        // 之后每一帧布局都会错位（内容下移、控件被切）。这里兜住并保证收尾。
+                        this.LogDrawFailure(exception, "DrawContent");
+                        this.SetStatus("StatusDrawFailed", true, exception.Message);
+                    }
+                    finally
+                    {
+                        ImGui.EndChild();
+                    }
                 }
             }
+
+            this.pendingWindowEnd = false;   // 正常走完，End 交给下面统一调用
         }
 
         ImGui.End();
@@ -1183,57 +1708,26 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         ImGui.Dummy(new System.Numerics.Vector2(0f, OmniTheme.ContentGap()));
         ImGui.Indent(pad);
 
-        // 工具条：搜索 + 分类（Omni 控件）
+        // 工具条：照 wiki 成就检索器的四列 —— 名称 / 成就分类 / 奖励 / 排序，外加重置
         var sText = this.search;
         if (OmniControls.InputTextWithHint("###titlesearch", OmniLoc.Get(this, "SearchHint"),
-                ref sText, 120, OmniTheme.Scale(230f)))
+                ref sText, 120, OmniTheme.Scale(220f)))
         {
             this.search = sText;
             this.page   = 1;
             this.Rebuild();
         }
 
+        // 两个下拉走独立方法 + BeginCombo 失败即 return，
+        // 和本地好友列表里已验证可用的写法保持一致（选项用 ImGui.Selectable，带 index 后缀防 ID 撞车）
         ImGui.SameLine();
-        var allCategories = OmniLoc.Get(this, "AllCategories");
-        var preview = this.config.CategoryFilter.Length == 0 ? allCategories : this.config.CategoryFilter;
-        if (OmniControls.BeginCombo("###titlecat", preview, OmniTheme.Scale(150f)))
-        {
-            if (OmniControls.RoundedMenuItem(allCategories, true))
-            {
-                this.config.CategoryFilter = string.Empty;
-                this.page = 1;
-                this.Rebuild();
-            }
-
-            foreach (var cat in this.categories)
-            {
-                if (!OmniControls.RoundedMenuItem(cat, true)) continue;
-                this.config.CategoryFilter = cat;
-                this.page = 1;
-                this.Rebuild();
-            }
-
-            ImGui.EndCombo();
-        }
+        this.DrawKindCombo(OmniTheme.Scale(140f));
 
         ImGui.SameLine();
-        if (OmniControls.SmallButton(OmniLoc.Get(this, "DetectButton"), false)) this.RequestUnlockDetection();
+        this.DrawSortCombo(OmniTheme.Scale(120f));
 
         ImGui.SameLine();
-        ImGui.BeginDisabled(this.search.Length == 0 && this.config.CategoryFilter.Length == 0);
-        if (OmniControls.SmallButton(OmniLoc.Get(this, "ClearButton"), false))
-        {
-            this.search = string.Empty;
-            this.config.CategoryFilter = string.Empty;
-            this.page = 1;
-            this.Rebuild();
-        }
-        ImGui.EndDisabled();
-
-        ImGui.SameLine();
-        if (OmniControls.SmallButton(OmniLoc.Get(this, "RandomButton"), false,
-                new System.Numerics.Vector2(OmniTheme.Scale(92f), OmniTheme.Scale(24f))))
-            this.EquipRandom();
+        if (OmniControls.SmallButton(OmniLoc.Get(this, "ResetFilters"), false)) this.ResetFilters();
 
         // 过滤
         ImGui.Spacing();
@@ -1243,14 +1737,16 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         var lo = this.lockedOnly;
         if (OmniControls.Checkbox(OmniLoc.Get(this, "OnlyLocked"), ref lo)) { this.lockedOnly = lo; if (lo) this.unlockedOnly = false; this.page = 1; this.Rebuild(); }
         ImGui.SameLine();
-        var po = this.prefixOnly;
-        if (OmniControls.Checkbox(OmniLoc.Get(this, "OnlyPrefix"), ref po)) { this.prefixOnly = po; if (po) this.suffixOnly = false; this.page = 1; this.Rebuild(); }
-        ImGui.SameLine();
-        var so = this.suffixOnly;
-        if (OmniControls.Checkbox(OmniLoc.Get(this, "OnlySuffix"), ref so)) { this.suffixOnly = so; if (so) this.prefixOnly = false; this.page = 1; this.Rebuild(); }
-        ImGui.SameLine();
         var asc = this.config.Ascending;
         if (OmniControls.Checkbox(OmniLoc.Get(this, "SortAscending"), ref asc)) { this.config.Ascending = asc; this.Rebuild(); }
+
+        ImGui.SameLine();
+        if (OmniControls.SmallButton(OmniLoc.Get(this, "DetectButton"), false)) this.RequestUnlockDetection();
+
+        ImGui.SameLine();
+        if (OmniControls.SmallButton(OmniLoc.Get(this, "RandomButton"), false,
+                new System.Numerics.Vector2(OmniTheme.Scale(92f), OmniTheme.Scale(24f))))
+            this.EquipRandom();
 
         // 摘要
         ImGui.Spacing();
@@ -1324,7 +1820,7 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         this.page     = pageLocal;
         this.jumpPage = jumpLocal;
 
-        ImGui.TextColored(cText, this.StatusText);
+        ImGui.TextColored(this.statusBad ? StatusErrorColor : cText, this.StatusText);
         ImGui.Unindent(pad);
     }
 
@@ -1398,6 +1894,10 @@ public sealed class LKami9TitleHelper : OmniModuleBase
                 var watched = IsWatched(e.AchId);
                 if (OmniControls.RoundedMenuItem(OmniLoc.Get(this, watched ? "WatchRemove" : "WatchAdd")))
                     this.ToggleWatch(e.AchId);
+
+                var tracking = this.config.TrackAchId == e.AchId;
+                if (OmniControls.RoundedMenuItem(OmniLoc.Get(this, tracking ? "TrackRemove" : "TrackAdd")))
+                    this.ToggleTrack(e.AchId, e.AchName.Length > 0 ? e.AchName : e.Name);
             }
             if (OmniControls.RoundedMenuItem(OmniLoc.Get(this, "CopyTitleName"))) ImGui.SetClipboardText(e.Name);
             if (OmniControls.RoundedMenuItem(OmniLoc.Get(this, starred ? "Unfavorite" : "Favorite")))
@@ -1492,8 +1992,17 @@ public sealed class LKami9TitleHelper : OmniModuleBase
             changed = true;
         }
 
+        var showBar = this.config.ShowBar;
+        if (ImGui.Checkbox(OmniLoc.Get(this, "ShowBar"), ref showBar))
+        {
+            this.config.ShowBar = showBar;
+            changed = true;
+        }
+
         ImGui.Spacing();
-        ImGui.TextDisabled(this.StatusText);
+        // 出错时给红字，否则和「待命中」看起来一样，用户容易漏看
+        if (this.statusBad) ImGui.TextColored(StatusErrorColor, this.StatusText);
+        else ImGui.TextDisabled(this.StatusText);
 
         // 按官方规范：只有配置真的变了才返回 true，让宿主保存
         return changed;
@@ -1540,7 +2049,17 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         public bool AutoExpandLocked { get; set; }
         public int  ConfigVersion { get; set; }
         public int  PageSize   { get; set; } = 100;
-        public string CategoryFilter { get; set; } = string.Empty;
+        public string CategoryFilter { get; set; } = string.Empty;   // 遗留：v6 起改用 KindFilter，保留键名只为兼容旧 JSON
+        public uint KindFilter   { get; set; }                       // 0 = 全部；否则是 AchievementKind 的 RowId
+        public int  RewardFilter { get; set; }                       // 遗留：v6.1 起取消奖励筛选（成就的称号与道具互斥，本模块只收称号），保留键名只为兼容旧 JSON
+        public int  SortMode     { get; set; }                       // 0 成就顺序 / 1 称号顺序 / 2 点数 / 3 名称
+        public bool ShowBar      { get; set; }                       // 是否显示悬浮进度条
+        public uint TrackAchId   { get; set; }                       // 悬浮条追踪的成就 ID（0 = 未设目标）
+        public bool BarPosSet    { get; set; }                       // 位置是否已初始化过
+        // 位置拆成两个 float 存：Vector2 的 X/Y 是字段，System.Text.Json 默认只序列化属性，
+        // 整个存 Vector2 会导致重启后位置丢失（只剩 BarPosSet=true、坐标回到 0,0）。
+        public float BarX        { get; set; }
+        public float BarY        { get; set; }
         public List<uint> Favorites { get; set; } = [];
     }
 
@@ -1548,7 +2067,10 @@ public sealed class LKami9TitleHelper : OmniModuleBase
 
 internal sealed class LKami9TitleUnlockSnapshot
 {
-    public int Version { get; set; } = 1;
+    /// <summary>当前快照格式版本。读取时严格比对，不一致就当没有快照，避免格式变更后静默误读。</summary>
+    public const int CurrentVersion = 1;
+
+    public int Version { get; set; } = CurrentVersion;
     public DateTimeOffset SavedAt { get; set; }
     public List<uint> UnlockedTitleIds { get; set; } = [];
 }
