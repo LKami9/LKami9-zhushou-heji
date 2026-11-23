@@ -1,0 +1,11 @@
+# 本地测试版生成输出（tools/make_local.py），不进仓库
+local/
+
+# 构建产物
+bin/
+obj/
+*.user
+
+# Python
+__pycache__/
+*.pyc
