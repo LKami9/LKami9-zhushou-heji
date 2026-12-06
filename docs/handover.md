@@ -11,7 +11,7 @@
 | 项 | 现状 |
 |---|---|
 | 模块 | `LKami9SquadronHelper` / `LKami9分队助手` |
-| 当前版本 | **1.3.31**（`B1964FB1…20A404`） |
+| 当前版本 | **1.3.64**（`AF6BDD24…23C96C`） |
 | 代码规模 | `Modules/LKami9SquadronHelper.cs`，单文件（5701 行） |
 | API | Omni 模块接口 **API 1**，最低宿主 1.1.8.2（实测运行在 1.2.1.6） |
 | 编译 | 对 1.2.1.6 实际程序集编译 **0 错误 0 警告** |
@@ -254,6 +254,39 @@ python tools/verify_manifest.py
 | 1.3.29 | 训练确认框全局守卫：每帧检测「GcArmyTraining 可见 + SelectYesno 可见」就自动 FireCallbackInt(0) 点确定，不再依赖自动训练状态机（手动点课程格也会被接住），同一对话框最多 3 次；自动训练被冷却挡住时界面显示提示而不是没反应 | `9F1F0D92` |
 | 1.3.30 | 训练页加「清除训练记录」按钮、状态文字常驻显示（之前被冷却挡住时界面上看不出来）；设置页加「忽略 1 小时冷却」开关，记录不准时可强行重试 | `01F4F968` |
 | 1.3.31 | 确认框改用 DalamudMCP 的 request_addon_button 做法：派发 AddonSelectYesno.YesButton 的 ButtonClick 事件给 addon listener（与点课程格同一套），拿不到按钮才退回 FireCallbackInt(0) | `B1964FB1` |
+| 1.3.32 | 确认改由守卫接管记账：守卫点掉确认框后自动累加课程、1.5 秒回查并结束本轮（之前守卫点了框但流程还在等，导致卡住）；回查成功时把训练窗口的数值打进日志便于校准剩余次数 | `2AAEC6D6` |
+| 1.3.33 | 选课改为真实鼠标点击优先（合成派发只会弹框不登记选课），派发降为兜底；成功判定改用训练窗口 AtkValue[48] 剩余次数是否下降，次数没降就判定未真正开始并撤销冷却 | `D92E37DB` |
+| 1.3.34 | 点击改为 PostMessageW 投递 WM_LBUTTONDOWN/UP 到游戏窗口消息队列（MCP input 同款，之前 SetCursorPos+mouse_event 被游戏忽略）；确认框直接真实点击「确定」按钮中心，选课也优先真实点击 | `A508431C` |
+| 1.3.35 | 修正成功判定：之前把 AtkValue[48] 当「本日可训练次数」是错的（那是课程值，且还剩次数训练完成才扣），导致把成功的确认误判为被拒；改为「确认框关闭=训练开始」。选课顺序回退到事件派发优先（PostMessageW 打不开确认框） | `53D04D3F` |
+| 1.3.36 | 用 PlayerState.SquadronTrainingCompletionTimestamp（训练完成时间戳）做权威判断：IsTrainingInProgress 判断训练是否在进行、确认后验证是否真正开始；替代之前不可靠的 ActiveGcArmyTraining 和错误的剩余次数 | `8F2BADB3` |
+| 1.3.37 | 确认框改回标准回调 FireCallbackInt(0)（0=是，close=true）；之前派发 YesButton 的 ButtonClick 只能关框、不触发实际训练 | `669DE359` |
+| 1.3.38 | 设置页加「自动点训练确认框」开关：关掉后守卫不再自动确认，可手动对照测试；确认仍为 FireCallbackInt(0) | `DE6E6862` |
+| 1.3.39 | 打开训练窗改用 AgentInterface.ShowFromLua(agentId, null, 0)——游戏 UI/Lua 用的通道，与「会议板→打开训练菜单」同路；Show() 打开的窗口能显示能弹框但确认后不会真正开始训练 | `E05015BF` |
+| 1.3.40 | 回滚 ShowFromLua（从插件调用会让游戏崩溃），打开窗口恢复为 Show() | `A0D55D98` |
+| 1.3.41 | 打开训练菜单改走会议板：枚举附近 EventObj → TargetSystem.InteractWithObject 交互 → 游戏弹出 SelectString → 由 StepAutoTrain ② 选「打开训练菜单」；同时打印附近 EventObj 诊断 | `DCA5FF60` |
+| 1.3.42 | 会议板路线实测：InteractWithObject/OpenObjectInteraction 都不弹菜单（它是右键上下文菜单），改用 BaseId 2007150 精确定位会议板并加 Show() 兜底 | `B31D45BA` |
+| 1.3.43 | 会议板按 BaseId=2007150 精确定位（实机确认），找不到才退化为最近的 EventObj；交互不弹菜单时仍有 Show() 兜底 | `B07BFAB5` |
+| 1.3.44 | 任务分类按游戏 GcArmyExpeditionType 区分：简单/普通/特殊，任务页加分类列+筛选按钮（全部/简单/普通/特殊）并按分类分组排序；任务选择器也显示分类 | `BB092969` |
+| 1.3.45 | 派遣开窗改走世界对象交互：与分队副牙士(BaseId 1016924)交互让游戏自己弹任务板，Show() 仅作兜底；会议板/副牙士共用 InteractWorldObject | `BED819CF` |
+| 1.3.46 | 派遣任务自动挑选：未指定任务时按「本周特殊任务优先 → 达成数最高（3项>2项）→ 军票+经验」从任务板挑；特殊任务派成功记录周编号；选用按钮加可见提示 | `A3C4C0B3` |
+| 1.3.47 | 任务表加「额外奖励」列（wiki 数据，24 个任务）；每个任务每周只能完成一次→记录本周已完成并跳过；副牙士多级菜单先选「确认分队任务」再进任务板 | `CAF2B5B7` |
+| 1.3.48 | 特殊任务每周只能完成一个：做完后整个特殊分类都不再可选（自动挑选排除、任务表标[本周特殊已做]）；普通/简单仍按每个任务每周一次 | `779BEC8C` |
+| 1.3.49 | 自动检测任务板可执行状态：用 AtkComponentList.GetItemDisabledState（游戏里浅色=不可执行）过滤自动挑选、禁止派遣不可执行任务；任务页任务板区域逐行显示可执行/不可执行 | `6BB6B153` |
+| 1.3.50 | 修任务板行名读取（名字在 10+4i，之前多读1位读到等级）+ 严格按 MCP request_addon_list_row：用 renderer Text 节点读行文本、GetItemDisabledState 判可执行、SelectItem+DispatchItemEvent 选行；分类列颜色统一；选用=设为派遣目标并加清除；已完成/不可执行行显示为暗色加标记 | `A5ECC739` |
+| 1.3.51 | 派遣页显示该任务建议上场的 4 人（职业/种族/吉兆最优解）+ 合计与需求 + 达成数 | `74EF4DAF` |
+| 1.3.52 | 自动编队：派遣选中任务后按最优 4 人读写 GcArmyMemberList 队员列表的 IsChecked/SetChecked（Flags bit18）自动勾选，设置页可开关 | `A330CE37` |
+| 1.3.53 | 派遣区加「自动编队」按钮：按选用任务（未选用则按任务板选中行）算最优 4 人并直接改选编队界面的勾选，显示合计/需求/达成 | `31C03FA2` |
+| 1.3.54 | 修自动编队找不到队员列表：组件节点 Type 实机是 1002/1003/1004，不是枚举 NodeType.Component(10000)，改为按 >=1000 判断；失败时打印节点扫描结果 | `9162486B` |
+| 1.3.55 | 自动编队改用 SquadronPlanner 同款做法：GcArmyExpedition 回调13开名单、GcArmyMemberList 回调(11,行号)逐行切换、读完 AtkValue state 位确认；一行一tick，派遣会等编队完成再点开始 | `A22E12A2` |
+| 1.3.56 | 任务板行改成读整行所有文本再匹配任务名（之前只读第一个文本框，拿到的是等级）；派遣找行、自动挑选、选中核对、界面列表全部统一用新匹配 | `1FC0E718` |
+| 1.3.57 | 派遣先切任务板分类页签（简单/普通/特殊）：读 AgentGcArmyExpedition.SelectedTab 判断、点页签按钮切换；自动挑选挑不到会换页签重试 | `1EC67A6F` |
+| 1.3.58 | 修两处：①分类页签是 RadioButton，TryClickButtonByText 只认 Button 所以切不了页签；②任务开始后游戏会关任务板，模块误判「板没了」又去重开——现在只在 OpenBoard 阶段才开板，且 Dispatch/Confirm 阶段先查任务是否已开始 | `44DDE80E` |
+| 1.3.59 | 界面整理：去掉顶部多余的「求解最佳分配」按钮和两段说明文字/打开游戏任务窗口按钮；所有小标题从暗色 Accent 改成亮色；自动派遣目标行加 AlignTextToFramePadding 修正偏移 | `704DD1F4` |
+| 1.3.60 | 切页签改成按位置：收集所有 RadioButton 按屏幕X从左到右排序，第0/1/2个=简单/普通/特殊（RadioButton 的 ButtonTextNode 读不到文字，之前靠文字匹配永远失败） | `F134B411` |
+| 1.3.61 | 派遣区新增「清除本周记录」按钮：清掉每个任务每周一次 + 特殊任务每周一个的模块侧记录（手动做过/手动终止后用它对账） | `572835B8` |
+| 1.3.62 | 补齐派遣区「清除本周记录」按钮（上一版补丁中途失败没写进文件） | `CF595C30` |
+| 1.3.63 | 自动挑选改为以游戏自己的可执行状态为准（MissionInfo.Available，实测终止的任务仍=1），模块的「本周已完成」只做界面标记不再参与过滤，避免手动终止的任务被永久排除 | `534DB6A3` |
+| 1.3.64 | 任务「本周已完成」改为直接读游戏状态：MissionInfo.Available==0 就是本周已完成（实机验证：搜索失踪人员/与同盟军的联合演习都=0，没做的=1）；模块自己的记录只在任务板没开时兜底 | `AF6BDD24` |
 
 > 具体哈希以 `TreeHouseModules.json` 为准。
 

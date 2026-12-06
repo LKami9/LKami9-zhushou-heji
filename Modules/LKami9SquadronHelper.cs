@@ -121,6 +121,22 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Col.Name"] = "姓名",
             ["Col.Job"] = "职业",
             ["Col.Level"] = "等级",
+            ["Col.Type"] = "分类",
+            ["Col.Reward"] = "额外奖励",
+            ["Mission.Type.Simple"] = "简单",
+            ["Mission.Type.Normal"] = "普通",
+            ["Mission.Type.Special"] = "特殊",
+            ["Mission.Filter.All"] = "全部",
+            ["Mission.TargetTitle"] = "自动派遣目标：",
+            ["Mission.TargetAuto"] = "（未指定 → 按优先级自动挑选）",
+            ["Mission.ClearTarget"] = "清除目标",
+            ["Mission.ClearedNotice"] = "已清除派遣目标，改为自动挑选",
+            ["Mission.Chosen"] = "已设为目标「{0}」（{1}）：自动派遣会优先执行它",
+            ["Mission.ChosenGoTrain"] = "→ 训练页可点「求解最佳分配」",
+            ["Mission.DoneThisWeek"] = "[本周已完成]",
+            ["Mission.SpecialWeekUsed"] = "[本周特殊已做]",
+            ["Mission.Unavailable"] = "[当前不可执行]",
+            ["Mission.Filter.Count"] = "{0} 个",
             ["Col.Base"] = "基础能力（体/心/战）",
             ["Col.Status"] = "状态",
             ["Col.Trait"] = "吉兆",
@@ -276,6 +292,13 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Train.Achievable"] = "该目标最高可达 {0}/3（需求合计 {1}，队伍上限 {2}）",
             ["Btn.ClearTrainRecord"] = "清除训练记录",
             ["Btn.IgnoreCooldown"] = "忽略 1 小时冷却",
+            ["Btn.AutoFormation"] = "自动编队",
+            ["Btn.AutoFormationRun"] = "自动编队",
+            ["Formation.Running"] = "自动编队中：{0}",
+            ["Formation.NoMission"] = "请先在任务表里「选用」一个任务（或打开任务板选中一行）",
+            ["Formation.NoTeam"] = "算不出可用阵容（队员数据未加载？）",
+            ["Formation.Result"] = "已自动编队「{0}」：{1}｜合计 {2}/{3}/{4}｜需求 {5}/{6}/{7}｜达成 {8}/3",
+            ["Btn.AutoConfirmDialog"] = "自动点训练确认框",
             ["Btn.ClearTrainRecordNote"] = "清掉记录的目标与已训练次数，下次「求解」会重新生成",
             ["AutoTrain.State.Started"] = "已开始训练，剩余课程等本次结束再跑",
             ["AutoTrain.State.WaitManual"] = "请手动点「确定」…",
@@ -283,6 +306,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Btn.AutoDispatch"] = "自动派遣",
             ["Btn.AutoDispatchStop"] = "停止自动派遣",
             ["Btn.ClaimResult"] = "领取结算",
+            ["Btn.ClearWeekRecord"] = "清除本周记录",
+            ["Week.Cleared"] = "已清除本周派遣记录（含「本周特殊已完成」标记）",
             ["AutoDispatch.Hint"] = "自动打开分队任务板（与「打开游戏任务窗口」同一个）→ 选中目标任务 → 任务开始并确认。",
             ["AutoDispatch.DiagNote"] = "自动派遣依赖任务板的具体按钮，卡住时日志里会写出全部可见界面与按钮，把 [DIAG] 段发我即可校准。",
             ["AutoDispatch.State.Idle"] = "空闲",
@@ -298,10 +323,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["AutoDispatch.State.Verify"] = "确认选中任务…",
             ["AutoDispatch.State.NotSelected"] = "读不到当前选中任务，未点击开始（详见日志）",
             ["AutoDispatch.State.NotOnBoard"] = "目标任务不在当前任务板可选列表里（任务板只列当前可接的任务）",
+            ["AutoDispatch.State.TabFailed"] = "切不到任务板的分类页签",
+            ["AutoDispatch.State.NotAvailable"] = "目标任务当前不可执行（任务板显示浅色）",
             ["AutoDispatch.State.Ambiguous"] = "任务板上有多个同等级任务，无法可靠区分，已停止",
             ["AutoDispatch.Action.Start"] = "任务开始",
             ["AutoDispatch.Action.Dispatch"] = "出发",
             ["AutoDispatch.Action.Dispatch2"] = "派遣",
+            ["Dispatch.SquadTitle"] = "建议上场（自动编队算法，未自动点击编队界面）：",
+            ["Dispatch.SquadStats"] = "合计 {0}/{1}/{2}｜需求 {3}/{4}/{5}",
             ["AutoDispatch.Status"] = "任务状态",
             ["AutoDispatch.Current"] = "进行中的任务：{0}",
             ["AutoDispatch.None"] = "当前没有进行中的任务",
@@ -309,6 +338,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Board.Requirement"] = "需求：{0} / {1} / {2}",
             ["Board.Current"] = "当前战力：{0} / {1} / {2}",
             ["Board.ReadFail"] = "读取失败（先打开任务板）",
+            ["Board.Availability"] = "任务板可执行状态（浅色=不可执行）：",
+            ["Board.Enabled"] = "可执行",
+            ["Board.Disabled"] = "不可执行",
             ["Board.Calibrate"] = "用任务板校准参数",
             ["Board.Calibrated"] = "已校准为参数索引 {0}",
             ["Board.CalibrateFail"] = "校准失败：任务板上不是本模块选中的任务",
@@ -337,6 +369,16 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     // ── 数据 ────────────────────────────────────────────────────────────────
     private readonly List<MemberView> members = new();
     private readonly List<MissionView> missions = new();
+
+    /// <summary>任务分类筛选：0=全部 1=简单 2=普通 3=特殊。</summary>
+    private int missionTypeFilter;
+
+    /// <summary>本次自动派遣是否需要在任务板打开后自动挑选任务。</summary>
+    private bool dispatchAutoSelect;
+
+    /// <summary>「选用」后的提示文字 + 时间，用来给玩家可见反馈。</summary>
+    private string missionChosenNotice = string.Empty;
+    private DateTime missionChosenNoticeAt = DateTime.MinValue;
     private readonly List<SquadStats> allocations = new();
     private readonly Dictionary<uint, (List<string> Team, int Met, SquadStats Stats)> missionCache = new();
 
@@ -626,6 +668,13 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         public int PercentAll;
         public byte RequiredFlag;
         public bool LevelOk;
+
+        /// <summary>任务分类（GcArmyExpeditionType）：1=简单 2=普通 3=特殊。</summary>
+        public byte TypeId;
+        public string TypeName = string.Empty;
+
+        /// <summary>额外奖励（物品），来自内置表；没有则为空。</summary>
+        public string Reward = string.Empty;
     }
 
     private sealed class PlanResult
@@ -675,6 +724,19 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
         // 记录不准时可以关掉 1 小时冷却，强行尝试开始（游戏仍会自己拒绝）。
         public bool IgnoreTrainCooldown { get; set; }
+
+        // 训练确认框守卫开关。关掉后模块不再自动点「确定」，便于手动对照测试。
+        public bool AutoConfirmTrainingDialog { get; set; } = true;
+
+        // 自动编队：派遣前按最优 4 人自动勾选编队界面
+        public bool AutoFormation { get; set; } = true;
+
+        // 周常特殊任务：已完成的周编号（GameWeekKey），用于「本周还没做特殊任务就优先特殊任务」
+        public int LastSpecialMissionWeek { get; set; }
+
+        // 本周已完成的任务行 id（每个任务每周只能完成一次），用于自动挑选时跳过
+        public int CompletedMissionsWeek { get; set; }
+        public List<int> CompletedMissionRowIds { get; set; } = new();
     }
 
     #endregion
@@ -739,7 +801,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         // 训练确认框守卫：不管自动训练在不在跑，只要「训练项」窗口在、又弹出了 SelectYesno，就自动点确定
         this.WatchTrainingConfirmDialog();
 
-        // 自动训练 / 自动面试 / 自动派遣状态机
+        // 自动编队 / 自动训练 / 自动面试 / 自动派遣状态机
+        if (this.autoFormationActive) this.TickAutoFormation();
         if (this.autoTraining) this.StepAutoTrain();
         if (this.autoRecruiting) this.StepAutoRecruit();
         if (this.autoDispatching) this.StepAutoDispatch();
@@ -1075,12 +1138,326 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                     PercentAll = requirement.Value.PercentAll,
                     RequiredFlag = row.RequiredFlag,
                     LevelOk = maxLevel >= row.RequiredLevel,
+                    TypeId = (byte)row.GcArmyExpeditionType.RowId,
+                    TypeName = this.MissionTypeName(row.GcArmyExpeditionType.RowId),
+                    Reward = MissionRewards.TryGetValue(row.RowId, out var reward) ? reward : string.Empty,
                 });
             }
         }
         catch (Exception ex)
         {
             DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] read missions failed");
+        }
+    }
+
+    /// <summary>任务分类名（简单任务 / 普通任务 / 特殊任务），来自 GcArmyExpeditionType 表。</summary>
+    private string MissionTypeName(uint typeId)
+    {
+        try
+        {
+            var sheet = DalamudServices.DataManager.GetExcelSheet<GcArmyExpeditionType>();
+            var row = sheet.GetRowOrDefault(typeId);
+            if (row is not null)
+            {
+                var name = row.Value.Name.ToString();
+                if (!string.IsNullOrWhiteSpace(name)) return name;
+            }
+        }
+        catch { }
+
+        return string.Empty;
+    }
+
+    /// <summary>分类短标签：简单 / 普通 / 特殊。</summary>
+    private string MissionTypeShort(byte typeId) => typeId switch
+    {
+        1 => this.T("Mission.Type.Simple"),
+        2 => this.T("Mission.Type.Normal"),
+        3 => this.T("Mission.Type.Special"),
+        _ => "—",
+    };
+
+    /// <summary>FF14 周常重置的周编号（周二 16:00 国服）用于判断「本周特殊任务是否已做」。</summary>
+    private static int GameWeekKey()
+    {
+        var cst = DateTime.UtcNow.AddHours(8);
+        var anchor = new DateTime(2024, 1, 2, 16, 0, 0); // 周二 16:00 CST
+        return (int)Math.Floor((cst - anchor).TotalDays / 7);
+    }
+
+    /// <summary>
+    /// 任务板某一行是否「不可执行」。
+    /// 实机：界面上不可执行的任务显示为浅色，游戏用 AtkComponentList.GetItemDisabledState 标记，
+    /// 也就是 MCP get_addon_nodes 里读的「启用状态」。
+    /// </summary>
+    private unsafe bool BoardRowDisabled(AtkUnitBase* board, int row)
+    {
+        try
+        {
+            // 首选 agent 数据里的 MissionInfo.Available（实机验证过：终止的任务仍然是 1）
+            var agent = AgentGcArmyExpedition.Instance();
+            if (agent != null)
+            {
+                var data = agent->ExpeditionData;
+                if (data != null)
+                {
+                    var infos = data->MissionInfo;
+                    var total = Math.Clamp(data->NumEntries, 0, infos.Length);
+                    if (row >= 0 && row < total)
+                        return infos[row].Available == 0;
+                }
+            }
+
+            // 兜底：MCP request_addon_list_row 同款 AtkComponentList.GetItemDisabledState(index)
+            var list = ((AddonGcArmyExpedition*)board)->MissionList;
+            if (list == null || row < 0 || row >= list->ListLength) return true;
+            return list->GetItemDisabledState(row);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 读任务板某一行的文本（MCP request_addon_list_row 同款：走 AtkComponentListItemRenderer 的 Text 节点）。
+    /// 比按 AtkValue 下标猜更稳——MCP 文档里 inspect_addon_list_row 就是这么读的。
+    /// </summary>
+    private unsafe List<string> BoardRowTexts(AtkUnitBase* board, int row)
+    {
+        var texts = new List<string>();
+        try
+        {
+            var list = ((AddonGcArmyExpedition*)board)->MissionList;
+            if (list == null || row < 0 || row >= list->ListLength) return texts;
+
+            var renderer = list->GetItemRenderer(row);
+            if (renderer != null && renderer->UldManager.NodeList != null && renderer->UldManager.NodeListCount <= 256)
+            {
+                foreach (var entry in renderer->UldManager.Nodes)
+                {
+                    var node = entry.Value;
+                    if (node == null || node->Type != NodeType.Text) continue;
+
+                    var text = ((AtkTextNode*)node)->NodeText;
+                    if (text.BufUsed <= 1 || !text.StringPtr.HasValue) continue;
+
+                    var value = text.ToString().Trim();
+                    if (value.Length > 0 && !texts.Contains(value)) texts.Add(value);
+                }
+            }
+        }
+        catch { }
+
+        // 渲染器文本之外再补 AtkValue 里的名字 / 等级，双保险
+        var name = MissionAtkValue(board, row, 1).Trim();
+        if (name.Length > 0 && !texts.Contains(name)) texts.Add(name);
+        var level = MissionAtkValue(board, row, 2).Trim();
+        if (level.Length > 0 && !texts.Contains(level)) texts.Add(level);
+
+        return texts;
+    }
+
+    /// <summary>行文本里是否有任意一条能对上任务名（等级「20级」这类短文本不会误匹配）。</summary>
+    private static bool RowTextsMatch(IReadOnlyList<string> texts, string missionName)
+    {
+        if (texts == null || string.IsNullOrWhiteSpace(missionName)) return false;
+
+        foreach (var text in texts)
+        {
+            if (text.Length < 2) continue;
+            if (string.Equals(text, missionName, StringComparison.Ordinal)) return true;
+            if (text.Contains(missionName, StringComparison.Ordinal)) return true;
+            if (missionName.Contains(text, StringComparison.Ordinal)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>递归收集界面里的所有 RadioButton（分类页签）。</summary>
+    private unsafe void CollectRadioButtons(AtkResNode* node, List<(nint Button, float X, string Text)> found, int depth = 0)
+    {
+        if (node == null || depth > 12 || found.Count > 16) return;
+
+        var componentNode = node->GetAsAtkComponentNode();
+        if (componentNode != null && componentNode->Component != null
+            && componentNode->Component->GetComponentType() == ComponentType.RadioButton)
+        {
+            var button = (AtkComponentButton*)componentNode->Component;
+            if (button->OwnerNode != null && button->OwnerNode->IsVisible())
+                found.Add(((nint)button, button->OwnerNode->AtkResNode.ScreenX, this.ReadButtonText(button).Trim()));
+        }
+
+        var child = node->ChildNode;
+        while (child != null)
+        {
+            this.CollectRadioButtons(child, found, depth + 1);
+            child = child->NextSiblingNode;
+        }
+    }
+
+    /// <summary>
+    /// 点任务板的分类页签。页签是 RadioButton（简单/普通/特殊），文字不在 ButtonTextNode 里，
+    /// 所以按屏幕 X 从左到右排序后取第 N 个，而不是靠文字匹配。
+    /// </summary>
+    private unsafe bool ClickBoardTab(AtkUnitBase* board, int tabIndex)
+    {
+        try
+        {
+            if (board == null || tabIndex < 0 || tabIndex > 2) return false;
+
+            var manager = &board->UldManager;
+            if (manager->NodeList == null) return false;
+
+            var found = new List<(nint Button, float X, string Text)>();
+            var nodeCount = Math.Clamp((int)manager->NodeListCount, 0, 512);
+            for (var i = 0; i < nodeCount; i++)
+                this.CollectRadioButtons(manager->NodeList[i], found);
+
+            if (found.Count < 3)
+            {
+                DalamudServices.PluginLog.Warning(
+                    $"[LKami9SquadronHelper] 自动派遣：只找到 {found.Count} 个页签按钮，无法切页签");
+                return false;
+            }
+
+            var ordered = found.OrderBy(x => x.X).ToList();
+            var target = ordered[Math.Min(tabIndex, ordered.Count - 1)];
+
+            DalamudServices.PluginLog.Information(
+                $"[LKami9SquadronHelper] 自动派遣：页签共 {ordered.Count} 个（{string.Join(" | ", ordered.Select(x => $"x={x.X}:{(x.Text.Length == 0 ? "?" : x.Text)}"))}）→ 点第 {tabIndex} 个");
+
+            return this.DoClick(board, (AtkComponentButton*)target.Button);
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 切页签异常");
+            return false;
+        }
+    }
+
+    /// <summary>选中任务板某一行（MCP request_addon_list_row：SelectItem + DispatchItemEvent）。</summary>
+    private unsafe bool SelectBoardMission(AtkUnitBase* board, int row)
+    {
+        try
+        {
+            var list = ((AddonGcArmyExpedition*)board)->MissionList;
+            if (list == null || row < 0 || row >= list->ListLength) return false;
+
+            if (list->SelectedItemIndex != row) list->SelectItem(row, false);
+            list->DispatchItemEvent(row, AtkEventType.ListItemClick);
+
+            var agent = AgentGcArmyExpedition.Instance();
+            if (agent != null) agent->SelectedRow = row;
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 选中任务行异常");
+            return false;
+        }
+    }
+
+    /// <summary>本周已完成的任务行 id 集合（跨周自动清空）。</summary>
+    private HashSet<int> CompletedThisWeek()
+    {
+        var week = GameWeekKey();
+        if (this.config.CompletedMissionsWeek != week)
+        {
+            this.config.CompletedMissionsWeek = week;
+            this.config.CompletedMissionRowIds = new List<int>();
+        }
+
+        return new HashSet<int>(this.config.CompletedMissionRowIds);
+    }
+
+    /// <summary>记录一个任务本周已完成。</summary>
+    private void MarkMissionDoneThisWeek(uint rowId)
+    {
+        var done = this.CompletedThisWeek();
+        done.Add((int)rowId);
+        this.config.CompletedMissionRowIds = done.ToList();
+    }
+
+    /// <summary>
+    /// 自动挑选派遣任务：
+    /// 1) 玩家指定了任务 → 用玩家选的；
+    /// 2) 本周还没做特殊任务 → 优先任务板上的特殊任务（按最高可达达成数排序）；
+    /// 3) 否则 → 选达成数最高的任务（3 项优先，其次 2 项），同分比军票+经验。
+    /// </summary>
+    private unsafe MissionView? ResolveAutoDispatchMission()
+    {
+        try
+        {
+            var board = this.FindAddon("GcArmyExpedition");
+            if (board == null || !board->IsVisible) return null;
+
+            var list = ((AddonGcArmyExpedition*)board)->MissionList;
+            if (list == null) return null;
+
+            var count = Math.Clamp(list->ListLength, 0, 20);
+            var candidates = new List<(MissionView Mission, int Met)>();
+            var boardRows = new List<string>();
+
+            for (var i = 0; i < count; i++)
+            {
+                var texts = this.BoardRowTexts(board, i);
+                if (texts.Count == 0) continue;
+
+                // 浅色（Disabled）= 游戏判定当前无法执行，直接跳过
+                var disabled = this.BoardRowDisabled(board, i);
+                boardRows.Add($"{i}:{string.Join("/", texts)}{(disabled ? "(本周已完成)" : "(可做)")}");
+                if (disabled) continue;
+
+                var match = this.missions.FirstOrDefault(x => RowTextsMatch(texts, x.Name));
+                if (match == null) continue;
+                if (candidates.Any(c => c.Mission.RowId == match.RowId)) continue;
+
+                candidates.Add((match, this.BestAchievable(match).Met));
+            }
+
+            if (candidates.Count == 0) return null;
+
+            // 以游戏自己的可执行状态为准（浅色 = 本任务当前不可执行，含本周已完成 / 战力不足 / 未解锁），
+            // 模块自己的「本周已完成」记录只用于界面标记，不参与过滤——
+            // 否则你手动终止的任务会被模块误判成"已完成"而永远不被推荐。
+
+            // 特殊任务：每周只能完成「一个」，做完后整个特殊分类都不能再接
+            var weekDone = this.config.LastSpecialMissionWeek == GameWeekKey();
+            var pool = candidates;
+
+            if (weekDone)
+            {
+                pool = candidates.Where(c => c.Mission.TypeId != 3).ToList();
+                if (pool.Count == 0) pool = candidates; // 板上只剩特殊任务时不要空转
+            }
+            else
+            {
+                var specials = candidates.Where(c => c.Mission.TypeId == 3).ToList();
+                if (specials.Count > 0) pool = specials;
+            }
+
+            var best = pool
+                .OrderByDescending(c => c.Met)
+                .ThenByDescending(c => c.Mission.Seals + (int)(c.Mission.Exp / 200))
+                .ThenByDescending(c => c.Mission.RequiredLevel)
+                .First();
+
+            DalamudServices.PluginLog.Information(
+                $"[LKami9SquadronHelper] 自动派遣：任务板 {count} 行（{string.Join(" | ", boardRows)}）");
+
+            DalamudServices.PluginLog.Information(
+                $"[LKami9SquadronHelper] 自动派遣：自动选择「{best.Mission.Name}」" +
+                $"（分类 {this.MissionTypeShort(best.Mission.TypeId)}，最高达成 {best.Met}/3，" +
+                $"本周特殊{(weekDone ? "已做（按模块记录）" : "未做")}，候选 {candidates.Count} 个）");
+
+            return best.Mission;
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 自动挑选派遣任务失败");
+            return null;
         }
     }
 
@@ -1659,8 +2036,110 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     }
 
     /// <summary>
+    /// 走游戏自己的路径打开训练菜单：交互身边的「会议板」世界对象，
+    /// 游戏会弹出 SelectString（打开训练菜单 / 中止训练 / 查看分队情报 / 取消），
+    /// 之后由 StepAutoTrain ② 选中「打开训练菜单」。
+    /// 这是「会议板 → 打开训练菜单」同一条路，和 Agent.Show() 开的窗口状态不同。
+    /// </summary>
+    /// <summary>
+    /// 分队任务的额外奖励（物品），来源：灰机wiki「冒险者分队 / 分队任务」奖励列。
+    /// 游戏数据表 GcArmyExpedition 里没有物品奖励字段，只能按行 id 内置。
+    /// </summary>
+    private static readonly Dictionary<uint, string> MissionRewards = new()
+    {
+        [1] = "开启「简单任务」",
+        [6] = "军用征兵指南",
+        [7] = "开启「普通任务」",
+        [13] = "军用征兵指南",
+        [14] = "开启「特殊任务」",
+        [15] = "开启「特殊任务」",
+        [16] = "军票预支单 ×5",
+        [17] = "金碟优待券 ×5",
+        [18] = "军用战斗指南 ×5",
+        [19] = "军用生存学指南第三卷 ×5",
+        [20] = "军用工程学指南第三卷 ×5",
+        [21] = "军用精神学指南 ×5",
+        [22] = "军用营养学指南 ×5",
+        [23] = "军用工具指南 ×5",
+        [24] = "传送网使用优惠券 ×5",
+        [25] = "军票预支单 ×10",
+        [26] = "金碟优待券 ×10",
+        [27] = "军用战斗指南 ×10",
+        [28] = "军用生存学指南第三卷 ×10",
+        [29] = "军用工程学指南第三卷 ×10",
+        [30] = "军用精神学指南 ×10",
+        [31] = "军用营养学指南 ×10",
+        [32] = "军用工具指南 ×10",
+        [33] = "传送网使用优惠券 ×10",
+        [34] = "军衔升至正X尉",
+    };
+
+    /// <summary>会议板（分队营房里的世界对象）的 EObj BaseId，实机确认。</summary>
+    private const uint SquadronBoardBaseId = 2007150;
+
+    /// <summary>分队副牙士（军营内开分队任务板的 NPC）BaseId，实机确认。</summary>
+    private const uint SquadronOfficerBaseId = 1016924;
+
+    /// <summary>
+    /// 按 BaseId 找附近的世界对象并交互。会议板/分队副牙士都走这条：
+    /// 游戏对世界对象只认「交互」，Agent.Show() 打开的窗口状态不对（训练确认会失效）。
+    /// </summary>
+    private unsafe bool InteractWorldObject(uint baseId, string label)
+    {
+        try
+        {
+            var manager = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectManager.Instance();
+            if (manager == null) return false;
+
+            FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject* found = null;
+            foreach (var entry in manager->Objects.IndexSorted)
+            {
+                var go = entry.Value;
+                if (go == null) continue;
+                if (go->BaseId != baseId) continue;
+                found = go;
+                break;
+            }
+
+            if (found == null)
+            {
+                DalamudServices.PluginLog.Warning($"[LKami9SquadronHelper] 附近找不到 {label}（BaseId={baseId}）");
+                return false;
+            }
+
+            var targetSystem = FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance();
+            if (targetSystem == null) return false;
+
+            targetSystem->InteractWithObject(found, false);
+            DalamudServices.PluginLog.Information(
+                $"[LKami9SquadronHelper] 已交互 {label}（BaseId={baseId}，name='{found->NameString}'）");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, $"[LKami9SquadronHelper] 交互 {label} 异常");
+            return false;
+        }
+    }
+
+    private unsafe bool InteractSquadronBoard()
+    {
+        try
+        {
+            return this.InteractWorldObject(SquadronBoardBaseId, "会议板");
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 交互会议板异常");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 打开一个 GcArmy 相关的游戏界面（全自动：不依赖玩家手动点击）。
-    /// 通过 AgentModule 取对应 AgentId 的 AgentInterface 并 Show()。
+    ///
+    /// 只用 Show()。ShowFromLua 虽然能打开窗口，但它对参数要求严格，
+    /// 从插件里调用会导致游戏崩溃（实机确认），禁止使用。
     /// </summary>
     private unsafe bool OpenArmyAgent(AgentId agentId, string label)
     {
@@ -2263,15 +2742,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         if (OmniControls.SmallButton(this.T("Btn.Reload"), false)) this.Reload();
 
         ImGui.SameLine();
-        if (OmniControls.SmallButton(this.T("Btn.Solve"), false))
-        {
-            if (!this.loaded) this.Reload();
-            this.Solve();
-            this.activeTab = 1;
-        }
-
-        ImGui.SameLine();
-        ImGui.TextColored(tokens.Text with { W = 0.6f }, this.T("Hint.InBarracks"));
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(tokens.Text with { W = 0.75f }, this.T("Hint.InBarracks"));
     }
 
     private void DrawOverviewTab()
@@ -2279,7 +2751,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var tokens = OmniTheme.Tokens;
 
         ImGui.Spacing();
-        ImGui.TextColored(tokens.Accent, this.T("Label.Capability"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Label.Capability"));
 
         var total = this.bonus.Total;
         ImGui.Text(string.Format(this.T("Label.CapabilityLine"),
@@ -2295,7 +2767,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Separator();
         ImGui.Spacing();
 
-        ImGui.TextColored(tokens.Accent, this.T("Label.Members"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Label.Members"));
         ImGui.Spacing();
 
         if (!ImGui.BeginTable("###SquadronMembers", 7,
@@ -2383,7 +2855,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.TextWrapped(this.plan.Message);
         ImGui.Spacing();
 
-        ImGui.TextColored(tokens.Accent, this.T("Label.Target"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Label.Target"));
         ImGui.Text(string.Format(this.T("Label.CapabilityLine"),
             this.plan.Target.Physical, this.plan.Target.Mental, this.plan.Target.Tactical));
         ImGui.TextDisabled(string.Format(this.T("Hint.Predicted"),
@@ -2400,14 +2872,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         }
 
         ImGui.Spacing();
-        ImGui.TextColored(tokens.Accent, this.T("Label.Team"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Label.Team"));
         ImGui.TextUnformatted(string.Join("　", this.plan.Team));
         ImGui.TextDisabled(string.Format(this.T("Label.TeamTotal"),
             this.plan.TeamFinal.Physical, this.plan.TeamFinal.Mental, this.plan.TeamFinal.Tactical,
             this.plan.MetCount));
 
         ImGui.Spacing();
-        ImGui.TextColored(tokens.Accent, this.T("Label.TodayCourses"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Label.TodayCourses"));
         ImGui.TextDisabled(string.Format(this.T("Hint.DailyLimit"), this.plan.SessionsNeeded));
 
         for (var i = 0; i < this.plan.Courses.Count; i++)
@@ -2423,7 +2895,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Spacing();
 
         // 训练进度（记录在配置里，跨会话保留）
-        ImGui.TextColored(tokens.Accent, this.T("Train.Progress"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Train.Progress"));
 
         var recorded = new SquadStats(
             this.config.TrainTargetPhysical,
@@ -2478,7 +2950,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
         // 状态永远显示（被冷却挡住、被游戏拒绝、目标达成等都要能看见）
         if (this.autoTrainStatusKey != "AutoTrain.State.Idle")
-            ImGui.TextColored(tokens.Accent, this.T(this.autoTrainStatusKey));
+            ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T(this.autoTrainStatusKey));
 
         ImGui.Spacing();
         ImGui.TextDisabled(this.T("Hint.CourseNote"));
@@ -2489,14 +2961,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var current = this.TargetMission();
         var label = current is null
             ? this.T("Status.NoMission")
-            : $"[{current.RequiredLevel}] {current.Name}";
+            : $"[{current.RequiredLevel}][{this.MissionTypeShort(current.TypeId)}] {current.Name}";
 
         ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo("###TargetMission", label))
         {
-            foreach (var mission in this.missions)
+            foreach (var mission in this.missions.OrderBy(x => x.TypeId).ThenBy(x => x.RequiredLevel))
             {
-                var text = $"[{mission.RequiredLevel}] {mission.Name}　" +
+                var text = $"[{mission.RequiredLevel}][{this.MissionTypeShort(mission.TypeId)}] {mission.Name}　" +
                            $"{mission.Requirement.Physical}/{mission.Requirement.Mental}/{mission.Requirement.Tactical}";
                 if (ImGui.Selectable($"{text}###m{mission.RowId}", this.config.TargetMissionRowId == mission.RowId))
                     this.config.TargetMissionRowId = (int)mission.RowId;
@@ -2510,24 +2982,112 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     {
         var tokens = OmniTheme.Tokens;
 
+        // 任务板可执行映射（rowId → 是否可执行），用于把「当前不可执行」的任务显示成暗色
+        var boardAvailability = new Dictionary<uint, bool>();
+        var boardForState = this.FindAddon("GcArmyExpedition");
+        if (boardForState != null && boardForState->IsVisible)
+        {
+            var stateList = ((AddonGcArmyExpedition*)boardForState)->MissionList;
+            if (stateList != null)
+            {
+                var stateRows = Math.Clamp(stateList->ListLength, 0, 20);
+                for (var i = 0; i < stateRows; i++)
+                {
+                    var texts = this.BoardRowTexts(boardForState, i);
+                    if (texts.Count == 0) continue;
+
+                    var match = this.missions.FirstOrDefault(x => RowTextsMatch(texts, x.Name));
+                    if (match == null) continue;
+
+                    boardAvailability[match.RowId] = !this.BoardRowDisabled(boardForState, i);
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(this.missionChosenNotice)
+            && DateTime.UtcNow - this.missionChosenNoticeAt < TimeSpan.FromSeconds(8))
+        {
+            ImGui.TextColored(tokens.Success, this.missionChosenNotice);
+            ImGui.SameLine();
+            ImGui.TextDisabled(this.T("Mission.ChosenGoTrain"));
+            ImGui.Spacing();
+        }
+
         ImGui.Spacing();
         ImGui.TextDisabled(this.T("Hint.SuccessModel"));
         ImGui.Spacing();
 
-        if (ImGui.BeginTable("###SquadronMissions", 7,
+        // 自动派遣目标（选用 = 设为目标，自动派遣会优先执行；未指定则自动挑选）
+        var dispatchTarget = this.TargetMission();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(tokens.Text with { W = 0.75f }, this.T("Mission.TargetTitle"));
+
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        if (dispatchTarget is null)
+        {
+            ImGui.TextDisabled(this.T("Mission.TargetAuto"));
+        }
+        else
+        {
+            ImGui.TextUnformatted($"{dispatchTarget.Name}（{this.MissionTypeShort(dispatchTarget.TypeId)}）");
+
+            ImGui.SameLine();
+            if (OmniControls.SmallButton(this.T("Mission.ClearTarget"), false))
+            {
+                this.config.TargetMissionRowId = 0;
+                this.missionChosenNotice = this.T("Mission.ClearedNotice");
+                this.missionChosenNoticeAt = DateTime.UtcNow;
+                DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 已清除派遣目标，改为自动挑选");
+            }
+        }
+
+        ImGui.Spacing();
+
+        // 分类筛选：全部 / 简单 / 普通 / 特殊
+        var filterLabels = new[]
+        {
+            this.T("Mission.Filter.All"),
+            this.T("Mission.Type.Simple"),
+            this.T("Mission.Type.Normal"),
+            this.T("Mission.Type.Special"),
+        };
+        for (var i = 0; i < filterLabels.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine();
+            var selected = this.missionTypeFilter == i;
+            if (selected) ImGui.PushStyleColor(ImGuiCol.Button, OmniTheme.Tokens.Accent);
+            if (ImGui.SmallButton(filterLabels[i])) this.missionTypeFilter = i;
+            if (selected) ImGui.PopStyleColor();
+        }
+
+        var filtered = this.missions
+            .Where(x => this.missionTypeFilter == 0 || x.TypeId == this.missionTypeFilter)
+            .OrderBy(x => x.TypeId)
+            .ThenByDescending(x => x.LevelOk)
+            .ThenBy(x => x.RequiredLevel)
+            .ToList();
+
+        ImGui.SameLine();
+        ImGui.TextDisabled(string.Format(this.T("Mission.Filter.Count"), filtered.Count));
+        ImGui.Spacing();
+
+        if (ImGui.BeginTable("###SquadronMissions", 9,
                 ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp,
                 new Vector2(0f, OmniTheme.Scale(360f))))
         {
             ImGui.TableSetupColumn(this.T("Col.Level"), ImGuiTableColumnFlags.WidthFixed, 46f);
+            ImGui.TableSetupColumn(this.T("Col.Type"), ImGuiTableColumnFlags.WidthFixed, 54f);
             ImGui.TableSetupColumn(this.T("Col.Mission"));
             ImGui.TableSetupColumn(this.T("Col.Requirement"));
+            ImGui.TableSetupColumn(this.T("Col.Reward"));
             ImGui.TableSetupColumn(this.T("Col.Seals"), ImGuiTableColumnFlags.WidthFixed, 60f);
             ImGui.TableSetupColumn(this.T("Col.Exp"), ImGuiTableColumnFlags.WidthFixed, 70f);
             ImGui.TableSetupColumn(this.T("Col.Success"));
             ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 56f);
             ImGui.TableHeadersRow();
 
-            foreach (var mission in this.missions.OrderByDescending(x => x.LevelOk).ThenBy(x => x.RequiredLevel))
+            foreach (var mission in filtered)
             {
                 ImGui.TableNextRow();
 
@@ -2535,19 +3095,41 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 ImGui.TextUnformatted(mission.RequiredLevel.ToString());
 
                 ImGui.TableNextColumn();
-                if (mission.RequiredFlag != 0)
+                ImGui.TextUnformatted(this.MissionTypeShort(mission.TypeId));
+
+                ImGui.TableNextColumn();
+                // 游戏侧权威状态：MissionInfo.Available == 0 表示本周已完成（实机验证：
+                // 做完的「搜索失踪人员」「与同盟军的联合演习」都是 0，没做的都是 1）。
+                // 任务板没开时才退回模块自己的记录。
+                var isDone = boardAvailability.TryGetValue(mission.RowId, out var boardAvailable)
+                    ? !boardAvailable
+                    : this.CompletedThisWeek().Contains((int)mission.RowId);
+                var isSpecialUsed = mission.TypeId == 3 && this.config.LastSpecialMissionWeek == GameWeekKey();
+                var dimmed = isDone || isSpecialUsed;
+
+                if (isDone)
                 {
-                    ImGui.TextColored(tokens.Accent, "★ ");
+                    ImGui.TextDisabled(this.T("Mission.DoneThisWeek"));
                     ImGui.SameLine();
-                    ImGui.TextUnformatted(mission.Name);
                 }
-                else
+                else if (isSpecialUsed)
                 {
-                    ImGui.TextUnformatted(mission.Name);
+                    ImGui.TextDisabled(this.T("Mission.SpecialWeekUsed"));
+                    ImGui.SameLine();
                 }
+
+                var nameText = (mission.RequiredFlag != 0 ? "★ " : string.Empty) + mission.Name;
+                if (dimmed) ImGui.TextDisabled(nameText);
+                else ImGui.TextUnformatted(nameText);
 
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{mission.Requirement.Physical} / {mission.Requirement.Mental} / {mission.Requirement.Tactical}");
+
+                ImGui.TableNextColumn();
+                if (mission.Reward.Length > 0)
+                    ImGui.TextColored(tokens.Warning, mission.Reward);
+                else
+                    ImGui.TextDisabled("—");
 
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted(mission.Seals.ToString());
@@ -2584,7 +3166,11 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 if (OmniControls.SmallButton(this.T("Btn.Choose"), false))
                 {
                     this.config.TargetMissionRowId = (int)mission.RowId;
-                    this.activeTab = 1;
+                    this.missionChosenNotice = string.Format(
+                        this.T("Mission.Chosen"), mission.Name, this.MissionTypeShort(mission.TypeId));
+                    this.missionChosenNoticeAt = DateTime.UtcNow;
+                    DalamudServices.PluginLog.Information(
+                        $"[LKami9SquadronHelper] 已选用任务「{mission.Name}」（{this.MissionTypeShort(mission.TypeId)}，行 {mission.RowId}）");
                     this.Solve();
                 }
             }
@@ -2603,7 +3189,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             var boardRequirement = this.ReadBoardRequirement();
             var boardCurrent = this.ReadBoardCurrent();
 
-            ImGui.TextColored(tokens.Accent, this.T("Board.Title"));
+            ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Board.Title"));
 
             if (boardRequirement is { } need)
                 ImGui.TextUnformatted(string.Format(this.T("Board.Requirement"), need.Physical, need.Mental, need.Tactical));
@@ -2617,6 +3203,28 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             if (team.Count > 0)
                 ImGui.TextDisabled(string.Format(this.T("Board.Team"), string.Join("、", team)));
 
+            // 任务板每行的可执行状态：浅色 = GetItemDisabledState == true
+            var boardList = ((AddonGcArmyExpedition*)boardAddon)->MissionList;
+            if (boardList != null && boardList->ListLength > 0)
+            {
+                ImGui.TextDisabled(this.T("Board.Availability"));
+                var rows = Math.Clamp(boardList->ListLength, 0, 20);
+                for (var i = 0; i < rows; i++)
+                {
+                    var rowTexts = this.BoardRowTexts(boardAddon, i);
+                    if (rowTexts.Count == 0) continue;
+                    var name = rowTexts.OrderByDescending(x => x.Length).First();
+
+                    var disabled = this.BoardRowDisabled(boardAddon, i);
+                    ImGui.BulletText(name);
+                    ImGui.SameLine();
+                    if (disabled)
+                        ImGui.TextDisabled(this.T("Board.Disabled"));
+                    else
+                        ImGui.TextColored(tokens.Success, this.T("Board.Enabled"));
+                }
+            }
+
             if (OmniControls.SmallButton(this.T("Board.Calibrate"), false)) this.CalibrateParamIndexFromBoard();
             if (!string.IsNullOrEmpty(this.boardCalibrateMessage))
             {
@@ -2627,8 +3235,31 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ImGui.Spacing();
         }
 
+        // 建议上场阵容（不同任务数值要求不同，8 名队员按职业/种族/吉兆算最优 4 人）
+        if (dispatchTarget is not null)
+        {
+            var squad = this.BestTeam(this.bonus, dispatchTarget);
+            if (squad.Count > 0)
+            {
+                var squadStats = squad.Aggregate(this.bonus, (acc, member) => acc + EffectiveBase(member, squad));
+                var met = squadStats.MetCount(dispatchTarget.Requirement);
+                var color = met >= 3 ? tokens.Success : met == 2 ? tokens.Warning : tokens.Error;
+
+                ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Dispatch.SquadTitle"));
+                ImGui.TextUnformatted(string.Join("、", squad.Select(x => x.Name)));
+                ImGui.TextDisabled(string.Format(
+                    this.T("Dispatch.SquadStats"),
+                    squadStats.Physical, squadStats.Mental, squadStats.Tactical,
+                    dispatchTarget.Requirement.Physical, dispatchTarget.Requirement.Mental, dispatchTarget.Requirement.Tactical));
+                ImGui.SameLine();
+                ImGui.TextColored(color, $"{met}/3");
+
+                ImGui.Spacing();
+            }
+        }
+
         var inProgress = this.CurrentExpeditionName();
-        ImGui.TextColored(tokens.Accent, this.T("AutoDispatch.Status"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("AutoDispatch.Status"));
         ImGui.TextUnformatted(inProgress is null
             ? this.T("AutoDispatch.None")
             : string.Format(this.T("AutoDispatch.Current"), inProgress));
@@ -2647,19 +3278,28 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             if (ImGui.Button(this.T("Btn.AutoDispatch"), new Vector2(OmniTheme.Scale(180f), OmniTheme.Scale(30f))))
                 this.StartAutoDispatch();
             ImGui.SameLine();
-            if (OmniControls.SmallButton(this.T("Btn.ClaimResult"), false)) this.TryClaimExpeditionResult(true);
+            if (OmniControls.SmallButton(this.T("Btn.AutoFormationRun"), false)) this.StartAutoFormation();
             ImGui.SameLine();
-            ImGui.TextDisabled(this.T("AutoDispatch.Hint"));
+            if (OmniControls.SmallButton(this.T("Btn.ClaimResult"), false)) this.TryClaimExpeditionResult(true);
+
+            ImGui.SameLine();
+            if (OmniControls.SmallButton(this.T("Btn.ClearWeekRecord"), false)) this.ClearWeekRecord();
         }
 
-        ImGui.Spacing();
-        ImGui.TextDisabled(this.T("AutoDispatch.DiagNote"));
-        ImGui.Spacing();
+        if (!string.IsNullOrEmpty(this.weekClearedMessage)
+            && DateTime.UtcNow - this.weekClearedAt < TimeSpan.FromSeconds(6))
+        {
+            ImGui.TextColored(tokens.Success, this.weekClearedMessage);
+            ImGui.Spacing();
+        }
 
-        if (OmniControls.SmallButton(this.T("Btn.OpenWindow"), false)) this.OpenMissionWindow();
+        if (!string.IsNullOrEmpty(this.autoFormationMessage))
+        {
+            ImGui.TextColored(OmniTheme.Tokens.Accent, this.autoFormationMessage);
+            ImGui.Spacing();
+        }
 
-        ImGui.SameLine();
-        ImGui.TextDisabled(this.T("Hint.OpenMissionNote"));
+
     }
 
     private unsafe void OpenMissionWindow()
@@ -2783,7 +3423,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Spacing();
 
         // ── 目标队伍构筑 ──
-        ImGui.TextColored(tokens.Accent, this.T("Recruit.Build.Title"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Recruit.Build.Title"));
         ImGui.SameLine();
         ImGui.TextDisabled(string.Format(this.T("Recruit.Build.Count"),
             this.config.TargetRecruits?.Count ?? 0));
@@ -2796,7 +3436,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Spacing();
 
         // ── 锁定保留 ──
-        ImGui.TextColored(tokens.Accent, this.T("Recruit.Lock.Title"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Recruit.Lock.Title"));
         ImGui.Spacing();
         ImGui.TextDisabled(this.T("Recruit.Lock.Hint"));
 
@@ -2948,7 +3588,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            ImGui.TextColored(tokens.Accent, this.T(RaceKey(group.Key)));
+            ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T(RaceKey(group.Key)));
             ImGui.TableNextColumn();
             ImGui.TableNextColumn();
             ImGui.TableNextColumn();
@@ -3054,23 +3694,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             return;
         }
 
-        // 一次只能训一门（1 小时）。游戏的 ActiveGcArmyTraining 在训练中读出来是 0，不可靠，
-        // 所以以「上一次开始训练的时间」为准：不足 58 分钟就不再点，免得被游戏拒绝、对话框挂住。
-        if (!this.config.IgnoreTrainCooldown && this.config.TrainStartedAtUtcTicks > 0)
-        {
-            var startedAt = new DateTime(this.config.TrainStartedAtUtcTicks, DateTimeKind.Utc);
-            var elapsed = DateTime.UtcNow - startedAt;
-            if (elapsed < TimeSpan.FromMinutes(58) && this.ActiveTrainingCourse() == 0)
-            {
-                this.autoTraining = false;
-                this.autoTrainStatusKey = "AutoTrain.State.AlreadyTraining";
-                DalamudServices.PluginLog.Information(
-                    $"[LKami9SquadronHelper] 自动训练：上次训练才开始 {elapsed.TotalMinutes:0} 分钟（1 小时一轮），跳过");
-                return;
-            }
-        }
-
-        if (this.ActiveTrainingCourse() != 0)
+        // 一次只能训一门（1 小时）。以 SquadronTrainingCompletionTimestamp 为准（权威信号），
+        // ActiveGcArmyTraining 在训练中恒为 0 不可靠。
+        if (this.IsTrainingInProgress() && !this.config.IgnoreTrainCooldown)
         {
             this.autoTraining = false;
             this.autoTrainStatusKey = "AutoTrain.State.AlreadyTraining";
@@ -3138,6 +3764,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     /// </summary>
     private unsafe void WatchTrainingConfirmDialog()
     {
+        if (!this.config.AutoConfirmTrainingDialog) return;
+
         var yesno = this.FindAddon("SelectYesno");
         if (yesno == null || !yesno->IsVisible)
         {
@@ -3160,6 +3788,17 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         DalamudServices.PluginLog.Information(
             $"[LKami9SquadronHelper] 训练确认框守卫：自动点「确定」第 {this.confirmDialogAttempts} 次");
         this.ConfirmSelectYesno(yesno);
+
+        // 如果这一下正好是自动训练在等的那次确认，接管记账：计数 + 1、1.5 秒后回查
+        if (this.autoTraining && this.courseConfirmPending)
+        {
+            this.courseConfirmPending = false;
+            this.autoTrainCourseIndex++;
+            this.autoTrainClicksWithoutProgress = 0;
+            this.autoTrainStatusKey = "AutoTrain.State.Confirm";
+            this.autoTrainVerifyAt = DateTime.UtcNow.AddMilliseconds(1500);
+            this.autoTrainNextStep = DateTime.UtcNow.AddMilliseconds(300);
+        }
     }
 
     private unsafe void StepAutoTrain()
@@ -3192,12 +3831,23 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             this.autoTraining = false;
 
             var leftover = this.FindAddon("SelectYesno");
-            if (leftover != null && leftover->IsVisible)
+            var trainingNow = this.IsTrainingInProgress();
+
+            if (trainingNow)
+            {
+                this.config.TrainSessionsDone++;
+                this.config.TrainStartedAtUtcTicks = DateTime.UtcNow.Ticks;
+                this.autoTrainStatusKey = "AutoTrain.State.Started";
+                DalamudServices.PluginLog.Information(
+                    $"[LKami9SquadronHelper] 自动训练：本轮训练已开始（{this.autoTrainCourseIndex}/{this.plan.Courses.Count}），" +
+                    $"1 小时内不能开下一门，剩余 {Math.Max(0, this.plan.Courses.Count - this.autoTrainCourseIndex)} 门下次再跑");
+            }
+            else if (leftover != null && leftover->IsVisible)
             {
                 this.config.TrainStartedAtUtcTicks = 0;
                 this.autoTrainStatusKey = "AutoTrain.State.Refused";
                 DalamudServices.PluginLog.Warning(
-                    "[LKami9SquadronHelper] 自动训练：确认没有被游戏接受（对话框仍在），可能已有训练在进行");
+                    "[LKami9SquadronHelper] 自动训练：确认框未关闭、完成时间戳未出现，可能被游戏拒绝");
             }
             else
             {
@@ -3206,7 +3856,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 this.autoTrainStatusKey = "AutoTrain.State.Started";
                 DalamudServices.PluginLog.Information(
                     $"[LKami9SquadronHelper] 自动训练：本轮训练已开始（{this.autoTrainCourseIndex}/{this.plan.Courses.Count}），" +
-                    $"1 小时内不能开下一门，剩余 {Math.Max(0, this.plan.Courses.Count - this.autoTrainCourseIndex)} 门下次再跑");
+                    $"剩余 {Math.Max(0, this.plan.Courses.Count - this.autoTrainCourseIndex)} 门下次再跑");
             }
 
             return;
@@ -3232,9 +3882,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         }
 
         // 点完课程后等确认：这段时间**绝不能再点课程格子**，点在模态框背后等于取消
-        // ⓪ 确认框：实机确认它就是一个标准的 SelectYesno 窗口（addon 名 "SelectYesno"）。
-        //    玩家手动点课程格也会弹它，所以只要自动训练在跑就每帧检查，不再限定在「点完课程后 3 秒内」。
-        if (this.TryConfirmYesNo())
+        // ⓪ 兜底：正常情况下确认框由 WatchTrainingConfirmDialog 处理（它也会接管记账），
+        //    这里只处理守卫被跳过的情况（例如守卫的 3 次上限已经用完）。
+        if (this.courseConfirmPending && this.autoTrainVerifyAt == DateTime.MinValue && this.TryConfirmYesNo())
         {
             this.courseConfirmPending = false;
             this.autoTrainCourseIndex++;
@@ -3270,18 +3920,21 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 return;
             }
 
-            // A2) 没等到确认框：0（合成点击）之后再补一次真实鼠标点击（图标格子只认真实左键）
-            if (this.courseClickVariant < 9
+            // A2) 没等到确认框：合成点击之后补真实鼠标点击，最后才用事件派发兜底
+            if (this.courseClickVariant < 10
                 && DateTime.UtcNow > this.courseClickAt.AddMilliseconds(700))
             {
                 var trainingAddon = this.FindAddon("GcArmyTraining");
                 if (trainingAddon != null && trainingAddon->IsVisible)
                 {
+                    // 顺序：合成点击(0) → 真实鼠标点击(8) → 事件派发(9)。
+                    // 派发只会弹框、不会登记选课，所以真实点击必须排在它前面。
+                    // 顺序：合成(0) → 事件派发(9) → 组件路径(10)。事件派发实测能打开确认框。
                     this.courseClickVariant = this.courseClickVariant switch
                     {
                         0 => 9,
-                        9 => 8,
-                        _ => 8,
+                        9 => 10,
+                        _ => 10,
                     };
                     this.courseClickAt = DateTime.UtcNow;
                     var clicked = this.ClickTrainingCourse(trainingAddon, course);
@@ -3407,12 +4060,19 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             return;
         }
 
-        // ④ 训练窗口没开：只开 GcArmyTraining（GcArmyCapture 是分队攻略任务板，不是训练）
+        // ④ 训练窗口没开：优先走「会议板 → 打开训练菜单」这条游戏自己的路（世界对象交互 + SelectString），
+        //    Agent.Show() 打开的窗口能显示课程、也能弹确认框，但确认后游戏不会真正开始训练。
         if (DateTime.UtcNow >= this.nextTrainOpen)
         {
             this.nextTrainOpen = DateTime.UtcNow.AddSeconds(2);
             this.autoTrainOpenAttempts++;
-            this.OpenArmyAgent(AgentId.GcArmyTraining, "训练界面");
+
+            this.InteractSquadronBoard();
+
+            // 兜底：会议板交互没有弹出菜单时（实机：它其实是右键上下文菜单，不响应「使用」交互），
+            // 仍然用 Show() 打开窗口，至少保证人工点确定这条路可用。
+            if (this.autoTrainOpenAttempts >= 3)
+                this.OpenArmyAgent(AgentId.GcArmyTraining, "训练界面");
 
             if (this.autoTrainOpenAttempts == 4 && !this.autoTrainDiagDumped)
             {
@@ -3626,6 +4286,27 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     }
 
     /// <summary>
+    /// OmenTools 同款按钮点击：派发给「组件自己的 listener」，带 64 字节输入数据。
+    /// 这是 Omni 真正在用的路径——之前派发到 addon listener 只会开关对话框、不会触发实际动作。
+    /// </summary>
+    private unsafe bool OmenClickButton(AtkComponentButton* button, int which)
+    {
+        try
+        {
+            var node = button->OwnerNode;
+            if (node == null) return false;
+
+            ((AtkComponentBase*)button)->Click(node, which, AtkEventType.ButtonClick);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] OmenClickButton 异常");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 确认 SelectYesno：按 DalamudMCP 的 request_addon_button 做法，找到 YesButton 的
     /// ButtonClick 事件并派发给 addon listener（和点课程格同一套机制）；拿不到按钮才退回 FireCallbackInt(0)。
     /// </summary>
@@ -3633,15 +4314,10 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     {
         if (yesno == null) return false;
 
-        var typed = (AddonSelectYesno*)yesno;
-        if (typed->YesButton != null && this.DispatchButtonClickEvent(yesno, typed->YesButton))
-        {
-            DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 确认框：已派发 YesButton 的 ButtonClick");
-            return true;
-        }
-
+        // SelectYesno 的标准确认：FireCallback(1, [Int 0], close=true)，0 = 是。
+        // 之前试过派发 YesButton 的 ButtonClick，能关框但不触发实际动作，所以改回标准回调。
         var fired = yesno->FireCallbackInt(0);
-        DalamudServices.PluginLog.Information($"[LKami9SquadronHelper] 确认框：退回 FireCallbackInt(0)（=> {fired}）");
+        DalamudServices.PluginLog.Information($"[LKami9SquadronHelper] 确认框：FireCallbackInt(0) => {fired}");
         return true;
     }
 
@@ -3764,6 +4440,26 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         }
     }
 
+    /// <summary>
+    /// 是否有训练正在进行。以 PlayerState.SquadronTrainingCompletionTimestamp（训练完成时间戳）为准：
+    /// 它 > 0 且 > 当前时间表示训练在跑。ActiveGcArmyTraining 在训练中读出来恒为 0，不可靠。
+    /// </summary>
+    private unsafe bool IsTrainingInProgress()
+    {
+        try
+        {
+            var state = PlayerState.Instance();
+            if (state == null) return false;
+
+            var end = state->SquadronTrainingCompletionTimestamp;
+            return end > 0 && end > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private void TouchAutoTrain(int delayMs)
     {
         this.autoTrainDeadline = DateTime.UtcNow.AddSeconds(90);
@@ -3771,6 +4467,25 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     }
 
     /// <summary>会议板主菜单里「打开训练菜单」的索引；排除「中止 / 查看 / 取消」。</summary>
+    /// <summary>
+    /// 副牙士对话菜单里「确认分队任务」（进任务板）的索引。
+    /// 菜单项：确认分队攻略任务 / 确认分队任务 / 中止执行中的分队任务 / 阅读指南 / 取消。
+    /// 必须排除「攻略」那一项，否则会进成攻略任务板。
+    /// </summary>
+    private int FindDispatchBoardEntry(List<string> entries)
+    {
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var text = NormalizeText(entries[i]);
+            if (text.Length == 0) continue;
+            if (text.Contains("攻略")) continue;
+            if (text.Contains("中止") || text.Contains("取消") || text.Contains("指南")) continue;
+            if (text.Contains("确认分队任务") || (text.Contains("分队任务") && text.Contains("确认"))) return i;
+        }
+
+        return -1;
+    }
+
     private int FindTrainingEntry(List<string> entries)
     {
         for (var i = 0; i < entries.Count; i++)
@@ -4096,7 +4811,11 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
         var componentNode = node->GetAsAtkComponentNode();
         if (componentNode == null || componentNode->Component == null) return false;
-        if (componentNode->Component->GetComponentType() != ComponentType.Button) return false;
+
+        // 任务板的分类页签（简单/普通/特殊）是 RadioButton，不是普通 Button
+        var componentType = componentNode->Component->GetComponentType();
+        if (componentType is not (ComponentType.Button or ComponentType.RadioButton or ComponentType.CheckBox))
+            return false;
 
         var button = (AtkComponentButton*)componentNode->Component;
         if (!button->IsEnabled || button->OwnerNode == null || !button->OwnerNode->IsVisible()) return false;
@@ -4144,6 +4863,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr hWnd, uint message, UIntPtr wParam, IntPtr lParam);
 
     /// <summary>
     /// 按 DalamudMCP 的 DispatchRegisteredButton 做法派发一次 ButtonClick：
@@ -4235,18 +4957,15 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             var clientX = (int)((node->ScreenX + node->Width / 2f) * scaleX);
             var clientY = (int)((node->ScreenY + node->Height / 2f) * scaleY);
 
-            var point = new POINT { X = clientX, Y = clientY };
-            if (!ClientToScreen(hwnd, ref point)) return false;
-
-            GetCursorPos(out var previous);
-            SetCursorPos(point.X, point.Y);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); // LEFTDOWN
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); // LEFTUP
-            SetCursorPos(previous.X, previous.Y);
+            // 关键：投递 WM_LBUTTONDOWN/UP 到游戏窗口的消息队列（MCP 的 input 同款），
+            // 而不是 SetCursorPos + mouse_event（全局输入队列，游戏会忽略）。
+            var lParam = (IntPtr)(uint)((ushort)clientX | (uint)(ushort)clientY << 16);
+            PostMessageW(hwnd, 0x0201, (UIntPtr)1, lParam); // WM_LBUTTONDOWN, MK_LBUTTON
+            PostMessageW(hwnd, 0x0202, UIntPtr.Zero, lParam); // WM_LBUTTONUP
 
             DalamudServices.PluginLog.Information(
                 $"[LKami9SquadronHelper] 真实点击：render=({node->ScreenX:0},{node->ScreenY:0}) 尺寸={renderWidth}x{renderHeight} " +
-                $"客户区={clientWidth}x{clientHeight} → 屏幕=({point.X},{point.Y})");
+                $"客户区={clientWidth}x{clientHeight} → 客户坐标=({clientX},{clientY})");
 
             return true;
         }
@@ -4297,6 +5016,12 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 values[1].Int = dataId;
                 addon->FireCallback(2, values, true);
                 return true;
+            }
+
+            case 10:
+            {
+                // OmenTools 同款：组件 listener + 64 字节输入数据（真正触发动作的路径）
+                return this.OmenClickButton(button, dataId);
             }
 
             case 9:
@@ -4515,18 +5240,291 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         Confirm,
     }
 
-    private void StartAutoDispatch()
+    // ── 自动编队 ──
+    // 做法沿用 SquadronPlanner（TeamAssigner）：GcArmyExpedition 回调 13 打开名单，
+    // GcArmyMemberList 回调 (11, 行号) 切换一行，AtkValue state=5+15i 的 bit1 是选中、名字在 6+15i。
+    // 一行一个 tick，切换后等界面刷新，避免连点被吞。
+
+    private readonly List<(int Row, bool Select)> formationQueue = new();
+    private List<string> formationTargets = new();
+    private MissionView? formationMission;
+    private DateTime formationNextAt = DateTime.MinValue;
+    private bool formationWaitList;
+    /// <summary>本次派遣要切到的页签（-1 未定）。</summary>
+    private int dispatchTargetTab = -1;
+
+    /// <summary>自动挑选时换页签的次数（最多换两次）。</summary>
+    private int dispatchTabTries;
+
+    private bool autoFormationActive;
+    private bool autoFormationDone;
+    private string autoFormationMessage = string.Empty;
+
+    /// <summary>「清除本周记录」的提示。</summary>
+    private string weekClearedMessage = string.Empty;
+    private DateTime weekClearedAt = DateTime.MinValue;
+
+    private unsafe MissionView? CurrentFormationMission()
     {
         var mission = this.TargetMission();
+        if (mission is not null) return mission;
+
+        var board = this.FindAddon("GcArmyExpedition");
+        if (board == null || !board->IsVisible) return null;
+
+        var list = ((AddonGcArmyExpedition*)board)->MissionList;
+        var selected = list != null ? list->SelectedItemIndex : -1;
+        if (selected < 0) return null;
+
+        var texts = this.BoardRowTexts(board, selected);
+        return this.missions.FirstOrDefault(x => RowTextsMatch(texts, x.Name));
+    }
+
+    /// <summary>发一个纯整数回调（SquadronPlanner 的 FireCallback）。</summary>
+    private unsafe void FireCallbackValues(AtkUnitBase* addon, params int[] values)
+    {
+        if (addon == null || values.Length == 0) return;
+
+        var atk = stackalloc AtkValue[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            atk[i].Type = AtkValueType.Int;
+            atk[i].Int = values[i];
+        }
+
+        addon->FireCallback((uint)values.Length, atk, true);
+    }
+
+    /// <summary>读名单的 8 行：(行号, 名字, 是否已选)。</summary>
+    private unsafe List<(int Index, string Name, bool Selected)> ReadMemberRows(AtkUnitBase* addon)
+    {
+        var rows = new List<(int, string, bool)>();
+        if (addon == null) return rows;
+
+        for (var i = 0; i < 8; i++)
+        {
+            var nameIndex = 6 + 15 * i;
+            if (nameIndex >= addon->AtkValuesCount) break;
+
+            var name = AtkStr(addon, nameIndex).Trim();
+            if (name.Length == 0) continue;
+
+            var state = AtkInt(addon, 5 + 15 * i);
+            rows.Add((i, name, (state & 2) != 0));
+        }
+
+        return rows;
+    }
+
+    /// <summary>名单已打开就按目标阵容算出「要切换哪些行」：先取消多余的人，再勾上缺的人。</summary>
+    private unsafe bool BuildFormationQueue()
+    {
+        var addon = this.FindAddon("GcArmyMemberList");
+        if (addon == null || !addon->IsVisible) return false;
+
+        var rows = this.ReadMemberRows(addon);
+        if (rows.Count == 0) return false;
+
+        this.formationQueue.Clear();
+        this.formationQueue.AddRange(
+            rows.Where(r => r.Item3 && !this.formationTargets.Contains(r.Item2)).Select(r => (r.Item1, false)));
+        this.formationQueue.AddRange(
+            rows.Where(r => !r.Item3 && this.formationTargets.Contains(r.Item2)).Select(r => (r.Item1, true)));
+        return true;
+    }
+
+    /// <summary>启动自动编队（手动按钮 / 自动派遣共用）。</summary>
+    private unsafe void StartAutoFormation(MissionView? missionOverride = null)
+    {
+        try
+        {
+            var mission = missionOverride ?? this.CurrentFormationMission();
+            if (mission is null)
+            {
+                this.autoFormationMessage = this.T("Formation.NoMission");
+                return;
+            }
+
+            var squad = this.BestTeam(this.bonus, mission);
+            if (squad.Count == 0)
+            {
+                this.autoFormationMessage = this.T("Formation.NoTeam");
+                return;
+            }
+
+            this.formationMission = mission;
+            this.formationTargets = squad.Select(x => x.Name).ToList();
+            this.formationQueue.Clear();
+            this.formationNextAt = DateTime.MinValue;
+            this.formationWaitList = false;
+            this.autoFormationActive = true;
+            this.autoFormationDone = false;
+
+            if (this.BuildFormationQueue())
+            {
+                // 名单已开：直接切
+            }
+            else
+            {
+                // 名单没开：用 GcArmyExpedition 回调 13 打开
+                this.formationWaitList = true;
+                var board = this.FindAddon("GcArmyExpedition");
+                if (board != null)
+                {
+                    this.FireCallbackValues(board, 13);
+                    DalamudServices.PluginLog.Information(
+                        "[LKami9SquadronHelper] 自动编队：名单没开，已发 GcArmyExpedition 回调 13 打开");
+                }
+            }
+
+            this.autoFormationMessage = string.Format(this.T("Formation.Running"), string.Join("、", this.formationTargets));
+            DalamudServices.PluginLog.Information(
+                $"[LKami9SquadronHelper] 自动编队开始：任务「{mission.Name}」，目标 {string.Join("、", this.formationTargets)}，待切换 {this.formationQueue.Count} 行");
+        }
+        catch (Exception ex)
+        {
+            this.autoFormationActive = false;
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 自动编队启动异常");
+        }
+    }
+
+    /// <summary>每 tick 切换一行，切换完再点开始。手动按钮和自动派遣都靠这个推进。</summary>
+    private unsafe void TickAutoFormation()
+    {
+        if (!this.autoFormationActive || this.formationMission is null) return;
+        if (DateTime.UtcNow < this.formationNextAt) return;
+
+        var addon = this.FindAddon("GcArmyMemberList");
+        if (addon == null || !addon->IsVisible)
+        {
+            if (this.formationWaitList)
+            {
+                // 等名单弹出来
+                this.formationNextAt = DateTime.UtcNow.AddMilliseconds(400);
+                if (this.BuildFormationQueue())
+                {
+                    this.formationWaitList = false;
+                    DalamudServices.PluginLog.Information(
+                        $"[LKami9SquadronHelper] 自动编队：名单已打开，待切换 {this.formationQueue.Count} 行");
+                    if (this.formationQueue.Count == 0) this.FinishAutoFormation(true);
+                }
+                return;
+            }
+
+            this.FinishAutoFormation(false);
+            return;
+        }
+
+        if (this.formationWaitList)
+        {
+            this.formationWaitList = false;
+            if (this.BuildFormationQueue() && this.formationQueue.Count == 0)
+            {
+                this.FinishAutoFormation(true);
+                return;
+            }
+        }
+
+        if (this.formationQueue.Count == 0)
+        {
+            this.FinishAutoFormation(true);
+            return;
+        }
+
+        var (row, select) = this.formationQueue[0];
+        this.formationQueue.RemoveAt(0);
+
+        this.FireCallbackValues(addon, 11, row);
+        DalamudServices.PluginLog.Information(
+            $"[LKami9SquadronHelper] 自动编队：切换第 {row} 行（{(select ? "勾选" : "取消")}）");
+
+        this.formationNextAt = DateTime.UtcNow.AddMilliseconds(350);
+    }
+
+    /// <summary>收尾：读一次最终状态，写结果与日志。</summary>
+    private unsafe void FinishAutoFormation(bool ok)
+    {
+        var addon = this.FindAddon("GcArmyMemberList");
+        var rows = this.ReadMemberRows(addon);
+        var picked = rows.Where(r => r.Item3).Select(r => r.Item2).ToList();
+
+        var mission = this.formationMission;
+        var matched = mission is null
+            ? ok
+            : this.formationTargets.All(x => picked.Contains(x, StringComparer.Ordinal));
+
+        if (mission is not null)
+        {
+            var squad = this.BestTeam(this.bonus, mission);
+            var stats = squad.Aggregate(this.bonus, (acc, member) => acc + EffectiveBase(member, squad));
+            var met = stats.MetCount(mission.Requirement);
+            this.autoFormationMessage = string.Format(
+                this.T("Formation.Result"), mission.Name, string.Join("、", picked.Count > 0 ? picked : this.formationTargets),
+                stats.Physical, stats.Mental, stats.Tactical,
+                mission.Requirement.Physical, mission.Requirement.Mental, mission.Requirement.Tactical,
+                met);
+        }
+
+        DalamudServices.PluginLog.Information(
+            $"[LKami9SquadronHelper] 自动编队结束：名单上已选 {(picked.Count == 0 ? "（未读到）" : string.Join("、", picked))}，" +
+            $"目标 {string.Join("、", this.formationTargets)}，{(matched ? "一致" : "不一致")}");
+
+        this.autoFormationActive = false;
+        this.autoFormationDone = true;
+        this.formationMission = null;
+        this.formationQueue.Clear();
+    }
+
+    /// <summary>
+    /// 清除本周派遣记录（每个任务每周一次 + 特殊任务每周一个）。
+    /// 游戏里手动做过 / 手动终止过时模块不知道，用它纠正。
+    /// </summary>
+    private void ClearWeekRecord()
+    {
+        this.config.LastSpecialMissionWeek = -1;
+        this.config.CompletedMissionsWeek = 0;
+        this.config.CompletedMissionRowIds = new List<int>();
+        this.weekClearedMessage = this.T("Week.Cleared");
+        this.weekClearedAt = DateTime.UtcNow;
+        DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 已清除本周派遣记录（含特殊任务标记）");
+    }
+
+    /// <summary>派遣成功收尾：记录本周已完成、写日志、停状态机。</summary>
+    private unsafe void CompleteDispatch(GcArmyData* data)
+    {
+        this.autoDispatchStatusKey = "AutoDispatch.State.Done";
+
+        var dispatched = this.TargetMission();
+        if (dispatched != null)
+        {
+            this.MarkMissionDoneThisWeek(dispatched.RowId);
+
+            if (dispatched.TypeId == 3)
+                this.config.LastSpecialMissionWeek = GameWeekKey();
+
+            DalamudServices.PluginLog.Information(
+                $"[LKami9SquadronHelper] 自动派遣：「{dispatched.Name}」本周已完成" +
+                $"（分类 {this.MissionTypeShort(dispatched.TypeId)}，本周累计 {this.config.CompletedMissionRowIds.Count} 个）");
+        }
+
+        DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 自动派遣：任务已开始");
+        this.StopAutoDispatch(done: true);
+    }
+
+    private void StartAutoDispatch()
+    {
+        // 玩家指定了任务就用它；没有指定时先开任务板，再从板上自动挑（见 SelectMission 阶段）
+        var mission = this.TargetMission();
+        this.dispatchAutoSelect = mission is null;
         if (mission is null)
         {
-            this.autoDispatchStatusKey = "AutoDispatch.State.NoTarget";
-            return;
+            DalamudServices.PluginLog.Information(
+                "[LKami9SquadronHelper] 自动派遣：未指定任务，打开任务板后自动挑选（本周特殊任务优先）");
         }
 
         this.autoDispatching = true;
         this.dispatchPhase = DispatchPhase.OpenBoard;
-        this.dispatchMissionName = mission.Name;
+        this.dispatchMissionName = mission?.Name ?? string.Empty;
         this.autoDispatchStatusKey = "AutoDispatch.State.OpenBoard";
         this.autoDispatchNextStep = DateTime.MinValue;
         this.autoDispatchDeadline = DateTime.UtcNow.AddSeconds(120);
@@ -4535,8 +5533,15 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         this.autoDispatchAttempts = 0;
         this.dispatchYesnoPending = false;
 
+        this.dispatchTargetTab = -1;
+        this.dispatchTabTries = 0;
+        this.autoFormationActive = false;
+        this.autoFormationDone = false;
+        this.formationMission = null;
+        this.formationQueue.Clear();
+
         DalamudServices.PluginLog.Information(
-            $"[LKami9SquadronHelper] 自动派遣开始：目标「{mission.Name}」");
+            $"[LKami9SquadronHelper] 自动派遣开始：目标「{mission?.Name ?? "（自动挑选）"}」");
     }
 
     private void StopAutoDispatch(bool done = false)
@@ -4591,16 +5596,53 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             return;
         }
 
-        // 分队任务板：和「打开游戏任务窗口」完全一样，直接 Show(AgentId.GcArmyExpedition)，
-        // addon 名就是 GcArmyExpedition。（GcArmyCapture 是分队攻略任务板，不能用）
+        // 副牙士是多级菜单：必须先选「确认分队任务」（第 2 项）才会弹任务板
+        var officerMenu = this.FindAddon("SelectString", "SelectIconString");
+        if (officerMenu != null && officerMenu->IsVisible)
+        {
+            var menuEntries = this.ReadMenuEntries(officerMenu);
+            var boardIndex = this.FindDispatchBoardEntry(menuEntries);
+
+            if (boardIndex >= 0)
+            {
+                this.autoDispatchAttempts++;
+                officerMenu->FireCallbackInt(boardIndex);
+                this.autoDispatchStatusKey = "AutoDispatch.State.OpenBoard";
+                DalamudServices.PluginLog.Information(
+                    $"[LKami9SquadronHelper] 自动派遣：副牙士菜单选「{menuEntries[boardIndex].Trim()}」（第 {boardIndex} 项）");
+                this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(800);
+                return;
+            }
+        }
+
+        // 任务已经开始就不用再管界面（点完「任务开始」游戏会自己关掉任务板）
+        if (this.dispatchPhase is DispatchPhase.Dispatch or DispatchPhase.Confirm)
+        {
+            var expeditionData = GcArmyManager.Instance()->Data;
+            if (expeditionData != null && expeditionData->CurrentExpedition != 0)
+            {
+                this.CompleteDispatch(expeditionData);
+                return;
+            }
+        }
+
+        // 分队任务板：addon 名就是 GcArmyExpedition。（GcArmyCapture 是分队攻略任务板，不能用）
         var addon = this.FindAddon("GcArmyExpedition");
-        if (addon == null || !addon->IsVisible)
+
+        // 只有「还没开过板」这一阶段才去开；开过之后即使被成员名单挡住/游戏关掉也不重开
+        if (this.dispatchPhase == DispatchPhase.OpenBoard && (addon == null || !addon->IsVisible))
         {
             if (DateTime.UtcNow >= this.nextDispatchOpen)
             {
                 this.nextDispatchOpen = DateTime.UtcNow.AddSeconds(2);
                 this.autoDispatchOpenAttempts++;
-                this.OpenArmyAgent(AgentId.GcArmyExpedition, "分队任务板");
+
+                // 和会议板同一条路：与分队副牙士交互，游戏自己弹出分队任务板
+                this.InteractWorldObject(SquadronOfficerBaseId, "分队副牙士");
+
+                // 兜底：交互没把任务板开出来时，仍然用 Show() 打开（至少人工还能点）
+                if (this.autoDispatchOpenAttempts >= 3)
+                    this.OpenArmyAgent(AgentId.GcArmyExpedition, "分队任务板");
 
                 if (this.autoDispatchOpenAttempts == 4 && !this.autoDispatchDiagDumped)
                 {
@@ -4614,6 +5656,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             return;
         }
 
+        if (addon == null)
+        {
+            this.autoDispatchStatusKey = "AutoDispatch.State.Stuck";
+            DalamudServices.PluginLog.Warning("[LKami9SquadronHelper] 自动派遣：任务板不见了，已停止");
+            this.StopAutoDispatch();
+            return;
+        }
+
         switch (this.dispatchPhase)
         {
             case DispatchPhase.OpenBoard:
@@ -4624,12 +5674,85 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
             case DispatchPhase.SelectMission:
             {
+                // ① 决定要看的页签：指定了任务就用它所在分类；自动挑选时本周特殊没做就先去「特殊任务」
+                var agentExpedition = AgentGcArmyExpedition.Instance();
+                var currentTab = agentExpedition != null ? agentExpedition->SelectedTab : 1;
+
+                if (this.dispatchTargetTab == -1)
+                {
+                    var wanted = this.TargetMission();
+                    this.dispatchTargetTab = wanted is not null
+                        ? Math.Clamp(wanted.TypeId - 1, 0, 2)
+                        : (this.config.LastSpecialMissionWeek == GameWeekKey() ? 1 : 2);
+                }
+
+                // ② 页签不对就先点页签按钮（单整数回调切不动，必须点按钮）
+                if (this.dispatchTargetTab >= 0 && currentTab != this.dispatchTargetTab)
+                {
+                    var tabLabel = this.dispatchTargetTab switch { 0 => "简单任务", 1 => "普通任务", _ => "特殊任务" };
+                    if (this.ClickBoardTab(addon, this.dispatchTargetTab))
+                    {
+                        this.autoDispatchAttempts++;
+                        DalamudServices.PluginLog.Information(
+                            $"[LKami9SquadronHelper] 自动派遣：切页签「{tabLabel}」（当前 tab={currentTab}，目标 tab={this.dispatchTargetTab}）");
+                        this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(1000);
+                        return;
+                    }
+
+                    this.autoDispatchStatusKey = "AutoDispatch.State.TabFailed";
+                    DalamudServices.PluginLog.Warning(
+                        $"[LKami9SquadronHelper] 自动派遣：切不到页签「{tabLabel}」（当前 tab={currentTab}）");
+                    this.StopAutoDispatch();
+                    return;
+                }
+
+                // ③ 自动挑选（只在当前页签里挑，挑不到就换下一个页签再试）
+                if (this.dispatchAutoSelect)
+                {
+                    var picked = this.ResolveAutoDispatchMission();
+                    if (picked is null)
+                    {
+                        if (this.dispatchTabTries < 2)
+                        {
+                            this.dispatchTabTries++;
+                            var nextTab = this.dispatchTargetTab switch { 2 => 1, 1 => 0, _ => -1 };
+                            if (nextTab >= 0)
+                            {
+                                this.dispatchTargetTab = nextTab;
+                                DalamudServices.PluginLog.Information(
+                                    $"[LKami9SquadronHelper] 自动派遣：当前页签挑不到任务，换到 tab={nextTab} 再试");
+                                this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(500);
+                                return;
+                            }
+                        }
+
+                        this.autoDispatchStatusKey = "AutoDispatch.State.NotOnBoard";
+                        DalamudServices.PluginLog.Warning(
+                            "[LKami9SquadronHelper] 自动派遣：任务板上没有可自动挑选的任务，已停止");
+                        this.StopAutoDispatch();
+                        return;
+                    }
+
+                    this.config.TargetMissionRowId = (int)picked.RowId;
+                    this.dispatchMissionName = picked.Name;
+                    this.dispatchAutoSelect = false;
+                    DalamudServices.PluginLog.Information(
+                        $"[LKami9SquadronHelper] 自动派遣：已自动选定「{picked.Name}」（tab={currentTab}）");
+                }
+
                 var row = this.FindMissionRowIndex();
                 if (row == -2)
                 {
                     this.autoDispatchStatusKey = "AutoDispatch.State.Ambiguous";
                     DalamudServices.PluginLog.Warning(
                         "[LKami9SquadronHelper] 自动派遣：任务板上有多个同等级任务，无法区分，已停止");
+                    this.StopAutoDispatch();
+                    return;
+                }
+
+                if (row == -3)
+                {
+                    this.autoDispatchStatusKey = "AutoDispatch.State.NotAvailable";
                     this.StopAutoDispatch();
                     return;
                 }
@@ -4650,7 +5773,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 if (typedAddon->MissionList != null) typedAddon->MissionList->SelectedItemIndex = row;
 
                 this.autoDispatchAttempts++;
-                addon->FireCallbackInt(row);
+                this.SelectBoardMission(addon, row);
 
                 var boardTeam = this.ReadBoardMemberSelection();
                 DalamudServices.PluginLog.Information(
@@ -4669,6 +5792,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 var selectedRow = board != null && ((AddonGcArmyExpedition*)board)->MissionList != null
                     ? ((AddonGcArmyExpedition*)board)->MissionList->SelectedItemIndex
                     : -1;
+                var selectedTexts = board != null && selectedRow >= 0 ? this.BoardRowTexts(board, selectedRow) : new List<string>();
                 var selectedName = board != null && selectedRow >= 0 ? MissionAtkValue(board, selectedRow, 1).Trim() : string.Empty;
                 var selectedLevel = this.CurrentSelectedMissionLevel();
                 var targetLevel = target?.RequiredLevel ?? -1;
@@ -4692,13 +5816,28 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
                 var nameMatched = selectedName.Length > 0
                                   && (selectedName.Contains(target.Name, StringComparison.Ordinal)
-                                      || target.Name.Contains(selectedName, StringComparison.Ordinal));
+                                      || target.Name.Contains(selectedName, StringComparison.Ordinal))
+                                  || RowTextsMatch(selectedTexts, target.Name);
 
                 if (!rowIdMatched && !nameMatched && selectedLevel != targetLevel)
                 {
                     this.autoDispatchAttempts++;
                     this.autoDispatchStatusKey = "AutoDispatch.State.Verify";
                     this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(800);
+                    return;
+                }
+
+                // 自动编队：一个 tick 切换一行，等全部切完再点「任务开始」
+                if (this.config.AutoFormation && !this.autoFormationDone)
+                {
+                    if (!this.autoFormationActive)
+                    {
+                        this.StartAutoFormation(target);
+                        this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(400);
+                        return;
+                    }
+
+                    this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(300);
                     return;
                 }
 
@@ -4744,9 +5883,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 var data = GcArmyManager.Instance()->Data;
                 if (data != null && data->CurrentExpedition != 0)
                 {
-                    this.autoDispatchStatusKey = "AutoDispatch.State.Done";
-                    DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 自动派遣：任务已开始");
-                    this.StopAutoDispatch(done: true);
+                    this.CompleteDispatch(data);
                     return;
                 }
 
@@ -4803,8 +5940,12 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     /// 读任务板某一行的某个 AtkValue。
     /// 参考 SquadronSolver：任务信息从索引 10 开始，每行 4 个值，名字在 +1、等级文本在 +2。
     /// </summary>
+    /// <summary>
+    /// 任务板每行 4 个 AtkValue：9+4i=行 id(int)、10+4i=任务名、11+4i=等级文本。
+    /// offset=1 取任务名、offset=2 取等级文本。实机日志验证（之前多读了 1 位，读到「20级」）。
+    /// </summary>
     private static unsafe string MissionAtkValue(AtkUnitBase* addon, int row, int offset)
-        => AtkStr(addon, 10 + row * 4 + offset);
+        => AtkStr(addon, 9 + row * 4 + offset);
 
     /// <summary>在任务板上按名字找目标任务的列表行号（读不到名字时退化为等级文本匹配）。</summary>
     private unsafe int FindMissionRowIndex()
@@ -4827,19 +5968,22 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
             for (var i = 0; i < count; i++)
             {
-                var name = MissionAtkValue(addon, i, 1).Trim();
-                names.Add($"{i}:{name}");
+                var texts = this.BoardRowTexts(addon, i);
+                names.Add($"{i}:{string.Join("/", texts)}");
 
-                if (hit >= 0 || name.Length == 0) continue;
-                if (name.Contains(target.Name, StringComparison.Ordinal)
-                    || target.Name.Contains(name, StringComparison.Ordinal))
-                {
-                    hit = i;
-                }
+                if (hit >= 0) continue;
+                if (RowTextsMatch(texts, target.Name)) hit = i;
             }
 
             DalamudServices.PluginLog.Information(
                 $"[LKami9SquadronHelper] 自动派遣：任务板 {count} 行（{string.Join(" | ", names)}），目标「{target.Name}」→ 行 {hit}");
+
+            if (hit >= 0 && this.BoardRowDisabled(addon, hit))
+            {
+                DalamudServices.PluginLog.Warning(
+                    $"[LKami9SquadronHelper] 自动派遣：任务板第 {hit} 行「{target.Name}」显示为不可执行（浅色），不派遣");
+                return -3;
+            }
 
             return hit;
         }
@@ -5207,7 +6351,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Spacing();
 
         // ── 目标吉兆（监控）──
-        ImGui.TextColored(tokens.Accent, this.T("Trait.Target.Title"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Trait.Target.Title"));
         ImGui.Spacing();
         ImGui.TextDisabled(this.T("Trait.Target.Hint"));
         ImGui.Spacing();
@@ -5420,7 +6564,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var tokens = OmniTheme.Tokens;
 
         ImGui.Spacing();
-        ImGui.TextColored(tokens.Accent, this.T("Achievements.Title"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Achievements.Title"));
         ImGui.Spacing();
 
         var done = 0;
@@ -5456,7 +6600,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             var groupName = this.T(group.Key);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            ImGui.TextColored(tokens.Accent, groupName);
+            ImGui.TextColored(tokens.Text with { W = 0.85f }, groupName);
             ImGui.TableNextColumn();
             ImGui.TableNextColumn();
             ImGui.TableNextColumn();
@@ -5580,7 +6724,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Separator();
         ImGui.Spacing();
 
-        ImGui.TextColored(tokens.Accent, this.T("Settings.Calibration"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Settings.Calibration"));
         ImGui.Spacing();
 
         // 任务参数索引：滑条 + 右侧实时数值
@@ -5609,6 +6753,16 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             this.config.IgnoreTrainCooldown = ignoreCooldown;
 
         ImGui.SameLine();
+        var autoFormation = this.config.AutoFormation;
+        if (OmniControls.Checkbox(this.T("Btn.AutoFormation"), ref autoFormation))
+            this.config.AutoFormation = autoFormation;
+
+        ImGui.SameLine();
+        var autoConfirm = this.config.AutoConfirmTrainingDialog;
+        if (OmniControls.Checkbox(this.T("Btn.AutoConfirmDialog"), ref autoConfirm))
+            this.config.AutoConfirmTrainingDialog = autoConfirm;
+
+        ImGui.SameLine();
         if (OmniControls.SmallButton(this.T("Btn.ClearTrainRecord"), false))
         {
             this.ClearTrainProgress();
@@ -5622,7 +6776,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Spacing();
 
         // 自动化诊断
-        ImGui.TextColored(tokens.Accent, this.T("Diag.Title"));
+        ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Diag.Title"));
         ImGui.Spacing();
         if (OmniControls.SmallButton(this.T("Diag.DumpAll"), false)) this.DumpAutomationSnapshot("手动转储");
         ImGui.SameLine();
@@ -5672,7 +6826,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             && this.config.TrainTargetTactical == 0
             && this.config.TrainSessionsDone == 0
             && this.config.TrainStartedAtUtcTicks == 0
-            && !this.config.IgnoreTrainCooldown)
+            && !this.config.IgnoreTrainCooldown
+            && this.config.AutoConfirmTrainingDialog)
             return false;
 
         this.config.WindowOpen = false;
@@ -5692,6 +6847,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         this.config.TrainSessionsDone = 0;
         this.config.TrainStartedAtUtcTicks = 0;
         this.config.IgnoreTrainCooldown = false;
+        this.config.AutoConfirmTrainingDialog = true;
         this.collapsed = false;
         this.resizePending = true;
         return true;
