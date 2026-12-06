@@ -106,6 +106,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Hint.OpenMissionNote"] = "在军营内与分队副X士对话后可用",
             ["Hint.TrainingTotal"] = "分队能力总量有上限，训练是在上限内重新分配，不是累加。",
 
+            ["Label.GrandCompany"] = "所属军队：{0}",
             ["Label.Capability"] = "分队能力",
             ["Label.Members"] = "队员",
             ["Label.Target"] = "目标分配",
@@ -187,6 +188,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Recruit.Reason.NotSpecial"] = "该志愿兵不是特殊外观，拒绝。",
             ["Recruit.Reason.Replace"] = "军营已满，将替换未锁定的「{0}」。",
             ["Recruit.Reason.NoSlot"] = "军营已满且无可替换的未锁定成员，拒绝。",
+            ["Recruit.CatalogForeignGc"] = "提示：内置志愿兵名单只收录了双蛇党。当前分队不是双蛇党，本页名单不适用；自动面试仍会按面板读取的名字/职业/等级工作，但种族与吉兆评分会降级。",
             ["Recruit.Build.Title"] = "目标队伍（勾选想要招募的志愿兵，遇目标即录取）",
             ["Recruit.Build.Filter"] = "筛选：",
             ["Recruit.Build.RaceAll"] = "全部种族",
@@ -657,6 +659,17 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     private static RecruitEntry? LookupRecruit(uint enpcId) =>
         RecruitCatalog.FirstOrDefault(x => x.EnpcId == enpcId) is { EnpcId: > 0 } entry ? entry : null;
 
+    /// <summary>
+    /// 内置的志愿兵名单是否跟当前分队对得上。
+    /// RecruitCatalog 里是双蛇党那 60 个志愿兵的 ENpcResidentId，另外两个军队的 id 段完全不同，
+    /// 所以只能靠「现有队员里有没有命中名单」来判断。
+    /// </summary>
+    private bool RecruitCatalogMatchesSquad()
+    {
+        if (this.members.Count == 0) return true;
+        return this.members.Any(m => RecruitCatalog.Any(x => x.EnpcId == m.EnpcId));
+    }
+
     /// <summary>拥有特殊时装外观的志愿兵 ENpcResidentId 集合（从 RecruitCatalog 派生）。</summary>
     private static readonly HashSet<uint> SpecialAppearanceNpcs =
         new(RecruitCatalog.Where(x => x.IsSpecial).Select(x => x.EnpcId));
@@ -783,15 +796,51 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         this.MigrateConfig();
         this.ResetAutomationState();
 
-        DalamudServices.PluginInterface.UiBuilder.Draw += this.DrawWindow;
-        activation.OnStopping(() => DalamudServices.PluginInterface.UiBuilder.Draw -= this.DrawWindow);
+        try
+        {
+            DalamudServices.PluginInterface.UiBuilder.Draw += this.DrawWindow;
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 订阅 Draw 失败");
+        }
+
+        activation.OnStopping(() =>
+        {
+            try
+            {
+                DalamudServices.PluginInterface.UiBuilder.Draw -= this.DrawWindow;
+            }
+            catch (Exception ex)
+            {
+                DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 取消订阅 Draw 异常（已忽略）");
+            }
+        });
 
         // 后台循环：让面试读取、训练/面试自动化和数据刷新与窗口开合无关。
         // 窗口关闭时 DrawWindow 直接返回，不订阅 framework 就会完全读不到志愿书。
-        activation.OnStopping(() => FrameworkManager.Instance().Unreg(this.OnFrameworkUpdate));
-        if (!FrameworkManager.Instance().Reg(this.OnFrameworkUpdate, 500))
+        // ⚠ 取消订阅可能发生在宿主异步拆解阶段（服务可能已先被拆掉），
+        //   这里必须自己兜住异常：OnStopping 回调抛出的未处理异常会在线程池上把整个游戏进程带走。
+        activation.OnStopping(() =>
         {
-            DalamudServices.PluginLog.Warning("[LKami9SquadronHelper] framework 注册失败");
+            try
+            {
+                FrameworkManager.Instance()?.Unreg(this.OnFrameworkUpdate);
+            }
+            catch (Exception ex)
+            {
+                DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 取消 framework 订阅异常（已忽略）");
+            }
+        });
+
+        try
+        {
+            if (!FrameworkManager.Instance().Reg(this.OnFrameworkUpdate, 500))
+                DalamudServices.PluginLog.Warning("[LKami9SquadronHelper] framework 注册失败");
+        }
+        catch (Exception ex)
+        {
+            DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] 注册 framework 订阅异常");
         }
 
         this.loaded = false;
@@ -808,9 +857,21 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     protected override void OnStop()
     {
-        this.ResetAutomationState();
-        this.collapsed = false;
-        this.loaded = false;
+        // 卸载流程里抛异常会被宿主当成未处理异常，直接把游戏进程带下去，所以整体兜住
+        try
+        {
+            this.ResetAutomationState();
+            this.collapsed = false;
+            this.loaded = false;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                DalamudServices.PluginLog.Warning(ex, "[LKami9SquadronHelper] OnStop 异常（已忽略）");
+            }
+            catch { }
+        }
     }
 
     /// <summary>
@@ -1006,8 +1067,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         this.RebuildMissionCache();
         this.loaded = true;
 
+        var gc = PlayerGrandCompany();
         DalamudServices.PluginLog.Information(
-            $"[LKami9SquadronHelper] reload: members={this.members.Count}, bonus={this.bonus.Physical}/{this.bonus.Mental}/{this.bonus.Tactical}, cap={this.squadCap}, missions={this.missions.Count}");
+            $"[LKami9SquadronHelper] reload: members={this.members.Count}, bonus={this.bonus.Physical}/{this.bonus.Mental}/{this.bonus.Tactical}, cap={this.squadCap}, missions={this.missions.Count}, 军队={GrandCompanyName(gc)}({gc})");
     }
 
     private unsafe bool ReadSquadron()
@@ -2182,17 +2244,98 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         [34] = "军衔升至正X尉",
     };
 
-    /// <summary>会议板（分队营房里的世界对象）的 EObj BaseId，实机确认。</summary>
-    private const uint SquadronBoardBaseId = 2007150;
+    /// <summary>
+    /// 会议板（分队营房里的世界对象）BaseId：三种军队各一个（数据表 EObjName 2007150/2007151/2007152 都叫「会议板」）。
+    /// 双蛇党 2007150 / 黑涡团 2007151 / 恒辉队 2007152。
+    /// </summary>
+    private static readonly uint[] SquadronBoardBaseIds = { 2007150, 2007151, 2007152 };
 
-    /// <summary>分队副牙士（军营内开分队任务板的 NPC）BaseId，实机确认。</summary>
-    private const uint SquadronOfficerBaseId = 1016924;
+    /// <summary>会议板名字关键词（BaseId 对不上时按名字兜底）。</summary>
+    private const string SquadronBoardNameKeyword = "会议板";
+
+    /// <summary>
+    /// 分队副X士（军营内开分队任务板的 NPC）BaseId，按军队区分：
+    /// 牙士=双蛇党 1016924 / 漩士=黑涡团 1016986 / 耀士=恒辉队 1016987，
+    /// 另有同名第二组 1018164 / 1018170 / 1018176。
+    /// </summary>
+    private static readonly uint[] SquadronOfficerBaseIds =
+    {
+        1016924, 1016986, 1016987, 1018164, 1018170, 1018176,
+    };
+
+    /// <summary>分队副X士名字关键词：牙士/漩士/耀士 的公共前缀。</summary>
+    private const string SquadronOfficerNameKeyword = "分队副";
+
+    /// <summary>
+    /// 读玩家所属军队。PlayerState.GrandCompany：0=未加入 1=黑涡团 2=双蛇党 3=恒辉队。
+    /// </summary>
+    private static unsafe byte PlayerGrandCompany()
+    {
+        try
+        {
+            var state = PlayerState.Instance();
+            return state == null ? (byte)0 : state->GrandCompany;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static string GrandCompanyName(byte gc) => gc switch
+    {
+        1 => "黑涡团",
+        2 => "双蛇党",
+        3 => "恒辉队",
+        _ => "未加入",
+    };
+
+    /// <summary>
+    /// 按玩家军队给出会议板 BaseId 的优先顺序：军队专属的排第一，其余作为兜底。
+    /// 双蛇党 2007150 / 黑涡团 2007151 / 恒辉队 2007152。
+    /// </summary>
+    private uint[] BoardIdsForPlayer()
+    {
+        var preferred = PlayerGrandCompany() switch
+        {
+            2 => 2007150u,
+            1 => 2007151u,
+            3 => 2007152u,
+            _ => 0u,
+        };
+
+        if (preferred == 0) return SquadronBoardBaseIds;
+        return new[] { preferred }.Concat(SquadronBoardBaseIds.Where(x => x != preferred)).ToArray();
+    }
+
+    /// <summary>
+    /// 按玩家军队给出分队副X士 BaseId 的优先顺序。
+    /// 双蛇党副牙士 1016924 / 黑涡团副漩士 1016986 / 恒辉队副耀士 1016987。
+    /// </summary>
+    private uint[] OfficerIdsForPlayer()
+    {
+        var preferred = PlayerGrandCompany() switch
+        {
+            2 => 1016924u,
+            1 => 1016986u,
+            3 => 1016987u,
+            _ => 0u,
+        };
+
+        if (preferred == 0) return SquadronOfficerBaseIds;
+        return new[] { preferred }.Concat(SquadronOfficerBaseIds.Where(x => x != preferred)).ToArray();
+    }
 
     /// <summary>
     /// 按 BaseId 找附近的世界对象并交互。会议板/分队副牙士都走这条：
     /// 游戏对世界对象只认「交互」，Agent.Show() 打开的窗口状态不对（训练确认会失效）。
     /// </summary>
-    private unsafe bool InteractWorldObject(uint baseId, string label)
+    /// <summary>
+    /// 找世界对象并交互。三种军队的对象 BaseId 各不相同，所以：
+    /// ① 先按 BaseId 列表精确匹配（快且不会误认）；
+    /// ② 一个都没命中时按名字关键词兜底（名字各军队共通）。
+    /// </summary>
+    private unsafe bool InteractWorldObject(uint[] baseIds, string nameKeyword, string label)
     {
         try
         {
@@ -2200,18 +2343,46 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             if (manager == null) return false;
 
             FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject* found = null;
+            uint foundBaseId = 0;
+
             foreach (var entry in manager->Objects.IndexSorted)
             {
                 var go = entry.Value;
-                if (go == null) continue;
-                if (go->BaseId != baseId) continue;
-                found = go;
-                break;
+                if (go == null || go->BaseId == 0) continue;
+
+                foreach (var id in baseIds)
+                {
+                    if (go->BaseId != id) continue;
+                    found = go;
+                    foundBaseId = go->BaseId;
+                    break;
+                }
+
+                if (found != null) break;
+            }
+
+            // 兜底：按名字找（不同军队 BaseId 不同，名字共通）
+            if (found == null && nameKeyword.Length > 0)
+            {
+                foreach (var entry in manager->Objects.IndexSorted)
+                {
+                    var go = entry.Value;
+                    if (go == null) continue;
+
+                    var name = go->NameString;
+                    if (string.IsNullOrEmpty(name)) continue;
+                    if (!name.Contains(nameKeyword, StringComparison.Ordinal)) continue;
+
+                    found = go;
+                    foundBaseId = go->BaseId;
+                    break;
+                }
             }
 
             if (found == null)
             {
-                DalamudServices.PluginLog.Warning($"[LKami9SquadronHelper] 附近找不到 {label}（BaseId={baseId}）");
+                DalamudServices.PluginLog.Warning(
+                    $"[LKami9SquadronHelper] 附近找不到 {label}（军队={GrandCompanyName(PlayerGrandCompany())}，BaseId={string.Join("/", baseIds)} 或名字含「{nameKeyword}」）");
                 return false;
             }
 
@@ -2220,7 +2391,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
             targetSystem->InteractWithObject(found, false);
             DalamudServices.PluginLog.Information(
-                $"[LKami9SquadronHelper] 已交互 {label}（BaseId={baseId}，name='{found->NameString}'）");
+                $"[LKami9SquadronHelper] 已交互 {label}（BaseId={foundBaseId}，name='{found->NameString}'）");
             return true;
         }
         catch (Exception ex)
@@ -2234,7 +2405,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     {
         try
         {
-            return this.InteractWorldObject(SquadronBoardBaseId, "会议板");
+            return this.InteractWorldObject(this.BoardIdsForPlayer(), SquadronBoardNameKeyword, "会议板");
         }
         catch (Exception ex)
         {
@@ -2863,6 +3034,10 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var tokens = OmniTheme.Tokens;
 
         ImGui.Spacing();
+        // 军队：三种军队的分队对象（会议板 / 分队副X士）BaseId 不同，这里显示出来便于确认
+        var playerGc = PlayerGrandCompany();
+        ImGui.TextDisabled(string.Format(this.T("Label.GrandCompany"), GrandCompanyName(playerGc)));
+
         ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Label.Capability"));
 
         var total = this.bonus.Total;
@@ -3555,6 +3730,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.TextDisabled(string.Format(this.T("Recruit.Build.Count"),
             this.config.TargetRecruits?.Count ?? 0));
         ImGui.Spacing();
+
+        // 内置志愿兵名单只收录了双蛇党（ENpcResidentId 各军队不同），
+        // 其它军队时这里要明确提示，否则用户会以为名单是空的/出 bug 了。
+        if (!this.RecruitCatalogMatchesSquad())
+        {
+            ImGui.TextColored(tokens.Warning, this.T("Recruit.CatalogForeignGc"));
+            ImGui.Spacing();
+        }
 
         this.DrawRecruitBuilder();
 
@@ -5915,7 +6098,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 this.autoDispatchOpenAttempts++;
 
                 // 和会议板同一条路：与分队副牙士交互，游戏自己弹出分队任务板
-                this.InteractWorldObject(SquadronOfficerBaseId, "分队副牙士");
+                this.InteractWorldObject(this.OfficerIdsForPlayer(), SquadronOfficerNameKeyword, "分队副X士");
 
                 // 兜底：交互没把任务板开出来时用 Show()，但只补两次（第 3、6 次），避免无限重试
                 if (this.autoDispatchOpenAttempts is 3 or 6)
