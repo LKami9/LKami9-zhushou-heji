@@ -112,23 +112,6 @@
           "Description": "在本地记录好友，不受游戏好友栏上限约束；附近好友名牌按指定颜色显示，支持同屏检测、一键调起玩家搜索、点击名字复制 名字@服务器，数据可导出备份。"
         }
       }
-    },
-    {
-      "InternalName": "LKami9SquadronHelper",
-      "Author": "LKami9",
-      "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "1.3.31",
-      "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.8.2",
-      "File": "Modules/LKami9SquadronHelper.cs",
-      "Sha256": "B1964FB18C77EB9118EDB4A7AF4454240E1BEAA9672A001716D869095020A404",
-      "Localization": {
-        "Source": {
-          "Title": "LKami9分队助手",
-          "Description": "冒险者分队全自动助手：队员总览（含特殊外观标注）、训练求解与全自动训练、任务需求缺口与自动派遣/自动领取结算、按种族/性别/特殊外观构筑目标队伍并全自动面试（可锁定保留、满员自动替换）、目标吉兆监控、分队成就进度。"
-        }
-      },
-      "Description": "冒险者分队全自动助手：队员总览、训练求解与自动训练、任务需求缺口与自动派遣/结算、目标队伍构筑+锁定+自动替换的面试、目标吉兆监控、成就进度。"
     }
   ]
 }
