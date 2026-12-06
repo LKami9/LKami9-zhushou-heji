@@ -251,6 +251,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Achievements.Progress"] = "已完成 {0} / {1} 项",
             ["Achievements.Group.Squadron"] = "任务派遣",
             ["Achievements.Group.Duty"] = "分队攻略任务",
+            ["Achievements.Col.Name"] = "成就",
+            ["Achievements.Col.Target"] = "目标",
             ["Achievements.Col.Progress"] = "进度",
             ["Achievements.ProgressValue"] = "{0} / {1} 次",
             ["Achievements.Target"] = "完成 {0} 次",
@@ -259,6 +261,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["AutoTrain.Hint"] = "自动打开训练窗口、选中课程并点掉确认框；万一确认框点不到，会停下来等你手动点「确定」。",
             ["AutoTrain.State.Idle"] = "空闲",
             ["AutoTrain.State.WaitAddon"] = "等待训练界面…",
+            ["AutoTrain.State.OpenFailed"] = "打不开训练窗口（不在军营/会议板旁）",
             ["AutoTrain.State.SelectCourse"] = "选择课程…",
             ["AutoTrain.State.Confirm"] = "等待确认…",
             ["AutoTrain.State.Done"] = "训练已全部执行",
@@ -270,6 +273,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["AutoRecruit.State.WaitProfile"] = "等待志愿书面板…",
             ["AutoRecruit.State.WaitProfileManual"] = "请先打开志愿书面板（别用模块自动开，会崩）",
             ["AutoRecruit.State.Decide"] = "执行录取/拒绝…",
+            ["AutoRecruit.State.WaitPanel"] = "等待志愿书面板…",
+            ["AutoRecruit.State.Timeout"] = "等不到志愿书面板/数据，已停止",
             ["AutoRecruit.State.Done"] = "面试完成",
             ["AutoRecruit.State.NoCandidate"] = "没有可面试的候选",
             ["AutoRecruit.Progress"] = "处理 {0}/{1}",
@@ -293,6 +298,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["Btn.ClearTrainRecord"] = "清除训练记录",
             ["Btn.IgnoreCooldown"] = "忽略 1 小时冷却",
             ["Btn.AutoFormation"] = "自动编队",
+            ["Btn.LevelingMode"] = "练级模式（优先未满级）",
+            ["Dispatch.LevelingTag"] = "练级：{0} 人未满级",
             ["Btn.AutoFormationRun"] = "自动编队",
             ["Formation.Running"] = "自动编队中：{0}",
             ["Formation.NoMission"] = "请先在任务表里「选用」一个任务（或打开任务板选中一行）",
@@ -314,6 +321,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             ["AutoDispatch.State.OpenMenu"] = "打开分队会议板…",
             ["AutoDispatch.State.PickTaskMenu"] = "选「确认分队任务」…",
             ["AutoDispatch.State.OpenBoard"] = "打开任务板…",
+            ["AutoDispatch.State.OpenFailed"] = "打不开任务板（不在军营/副牙士旁）",
             ["AutoDispatch.State.SelectMission"] = "选择任务…",
             ["AutoDispatch.State.Dispatch"] = "点击出发…",
             ["AutoDispatch.State.Confirm"] = "等待确认…",
@@ -435,6 +443,12 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     private int autoRecruitFailCount;
     private DateTime autoRecruitDeadline = DateTime.MinValue;
 
+    /// <summary>面试时等志愿书面板出现的次数（防止靠续 deadline 变成永不超时）。</summary>
+    private int autoRecruitWaitCount;
+
+    /// <summary>志愿书面板最后一次可见的时间：确认框弹出时面板可能已隐藏，用它判断归属。</summary>
+    private DateTime recruitLastSeenAt = DateTime.MinValue;
+
     // 志愿书面板解析出的展示字段
     private string recruitJobName = string.Empty;
     private string recruitRaceText = string.Empty;
@@ -453,6 +467,21 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     private int autoDispatchOpenAttempts;
     private int autoDispatchAttempts;
     private bool dispatchYesnoPending;
+
+    // 确认框闸门：训练/面试/派遣三个状态机都只判「SelectYesno 可见」，
+    // 同一 tick 内可能对同一个对话框各发一次回调（面试点拒绝、派遣又补确定）。
+    // 这里保证 600ms 内只有一个状态机能回答一次。
+    private DateTime yesnoAnsweredAt = DateTime.MinValue;
+    private string yesnoAnsweredBy = string.Empty;
+
+    /// <summary>确认框回答闸门：通过返回 true 并记录，重复调用返回 false。</summary>
+    private bool TryClaimYesno(string owner)
+    {
+        if (DateTime.UtcNow - this.yesnoAnsweredAt < TimeSpan.FromMilliseconds(600)) return false;
+        this.yesnoAnsweredAt = DateTime.UtcNow;
+        this.yesnoAnsweredBy = owner;
+        return true;
+    }
     private string dispatchMissionName = string.Empty;
 
     #region 数据类型
@@ -635,6 +664,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     /// <summary>冒险者分队相关的成就（Achievement 表 RowId + 分类 + 目标次数）。</summary>
     private sealed record SquadronAchievement(uint RowId, string Group, string Name, uint Target);
 
+    /// <summary>分队队员等级上限。</summary>
+    private const int SquadronMaxLevel = 60;
+
     private static readonly SquadronAchievement[] SquadronAchievements =
     {
         new(1556, "Achievements.Group.Squadron", "大家的队长1", 10),
@@ -731,6 +763,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         // 自动编队：派遣前按最优 4 人自动勾选编队界面
         public bool AutoFormation { get; set; } = true;
 
+        // 练级模式：同分情况下优先把未满级队员编入队伍（不影响达成数优先）
+        public bool LevelingMode { get; set; }
+
         // 周常特殊任务：已完成的周编号（GameWeekKey），用于「本周还没做特殊任务就优先特殊任务」
         public int LastSpecialMissionWeek { get; set; }
 
@@ -746,6 +781,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     protected override void OnStart(FeatureLifetime activation)
     {
         this.MigrateConfig();
+        this.ResetAutomationState();
 
         DalamudServices.PluginInterface.UiBuilder.Draw += this.DrawWindow;
         activation.OnStopping(() => DalamudServices.PluginInterface.UiBuilder.Draw -= this.DrawWindow);
@@ -772,8 +808,54 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     protected override void OnStop()
     {
+        this.ResetAutomationState();
         this.collapsed = false;
         this.loaded = false;
+    }
+
+    /// <summary>
+    /// 把所有自动化运行态复位。模块实例会跨「禁用/启用」复用（同仓库其它模块一致），
+    /// 如果不在 OnStop/OnStart 清掉，重新启用后状态机会带着旧标志继续代点游戏界面。
+    /// </summary>
+    private void ResetAutomationState()
+    {
+        this.autoTraining = false;
+        this.autoTrainStatusKey = "AutoTrain.State.Idle";
+        this.autoTrainDeadline = DateTime.MinValue;
+        this.autoTrainVerifyAt = DateTime.MinValue;
+        this.courseConfirmPending = false;
+
+        this.autoRecruiting = false;
+        this.autoRecruitStatusKey = "AutoRecruit.State.Idle";
+        this.autoRecruitDeadline = DateTime.MinValue;
+        this.autoRecruitWaitCount = 0;
+        this.recruitLastSeenAt = DateTime.MinValue;
+
+        this.autoDispatching = false;
+        this.autoDispatchStatusKey = "AutoDispatch.State.Idle";
+        this.dispatchYesnoPending = false;
+        this.dispatchTargetTab = -1;
+        this.dispatchTabTries = 0;
+        this.dispatchAutoPickedRowId = 0;
+        this.dispatchAutoSelect = false;
+        this.dispatchGraceUntil = DateTime.MinValue;
+        this.dispatchPhase = DispatchPhase.OpenBoard;
+
+        this.autoFormationActive = false;
+        this.autoFormationDone = false;
+        this.autoFormationSucceeded = false;
+        this.formationWaitList = false;
+        this.formationOpenAttempts = 0;
+        this.formationDeadline = DateTime.MinValue;
+        this.formationMission = null;
+        this.formationQueue.Clear();
+        this.formationTargets = new List<string>();
+        this.autoFormationMessage = string.Empty;
+        this.yesnoAnsweredAt = DateTime.MinValue;
+        this.yesnoAnsweredBy = string.Empty;
+
+        this.weekClearedMessage = string.Empty;
+        this.drawErrorLogged = false;
     }
 
     /// <summary>
@@ -872,6 +954,11 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     private void MigrateConfig()
     {
+        // 列表字段一律归一化：旧配置 / 手改配置里可能是 null，后面直接 .Count/.Contains 会 NRE
+        this.config.TargetRecruits ??= new List<uint>();
+        this.config.LockedMembers ??= new List<uint>();
+        this.config.CompletedMissionRowIds ??= new List<int>();
+
         if (this.config.ConfigVersion >= 3) return;
 
         if (this.config.ConfigVersion < 2)
@@ -902,6 +989,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     private void Reload()
     {
+        this.drawErrorLogged = false;
         this.members.Clear();
         this.missions.Clear();
         this.plan = new PlanResult();
@@ -1600,6 +1688,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     private MissionView? TargetMission()
     {
+        // ① 用户显式选用的任务
         if (this.config.TargetMissionRowId != 0)
         {
             foreach (var mission in this.missions)
@@ -1608,6 +1697,17 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             }
         }
 
+        // ② 本次自动派遣在任务板上自动挑出来的任务（只存在于运行期，不写 config，
+        //    否则一次自动挑选会永久覆盖用户的「未指定 = 自动挑选」状态）
+        if (this.dispatchAutoPickedRowId != 0)
+        {
+            foreach (var mission in this.missions)
+            {
+                if (mission.RowId == this.dispatchAutoPickedRowId) return mission;
+            }
+        }
+
+        // ③ 兜底：需求最高的可做任务（仅用于界面展示，不参与派遣决策）
         return this.missions
             .Where(x => x.LevelOk)
             .OrderByDescending(x => x.Requirement.Total)
@@ -1641,7 +1741,15 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         foreach (var team in Combinations(pool, Math.Min(4, pool.Count)))
         {
             var stats = team.Aggregate(allocation, (acc, member) => acc + member.Base);
-            var score = MetCountOf(mission, stats) * 1000000 + Math.Clamp(BestMargin(mission, stats), -9999, 9999) * 10
+
+            // 练级模式：同样达成数的前提下，优先塞未满级队员（每多一个 +10 万，
+            // 仍远小于「多达成一项」的 100 万，所以不会为了练级牺牲任务成功率）
+            var levelBonus = this.config.LevelingMode
+                ? team.Count(m => m.Level < SquadronMaxLevel) * 100000
+                : 0;
+
+            var score = MetCountOf(mission, stats) * 1000000 + levelBonus
+                        + Math.Clamp(BestMargin(mission, stats), -9999, 9999) * 10
                         + Math.Min(stats.Total, 2000);
             if (score <= bestScore) continue;
 
@@ -2145,7 +2253,10 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     {
         try
         {
-            var agent = AgentModule.Instance()->GetAgentByInternalId(agentId);
+            var module = AgentModule.Instance();
+            if (module == null) return false;
+
+            var agent = module->GetAgentByInternalId(agentId);
             if (agent == null)
             {
                 DalamudServices.PluginLog.Warning($"[LKami9SquadronHelper] 打开 {label} 失败：Agent 不存在");
@@ -2186,6 +2297,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         if (unit == null || !unit->IsVisible) return;
 
         this.recruitPresent = true;
+        this.recruitLastSeenAt = DateTime.UtcNow;
         if (unit->AtkValuesCount < 11) return;
 
         var name = AtkStr(unit, 1).Trim();
@@ -3246,6 +3358,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 var color = met >= 3 ? tokens.Success : met == 2 ? tokens.Warning : tokens.Error;
 
                 ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T("Dispatch.SquadTitle"));
+
+                if (this.config.LevelingMode)
+                {
+                    var underLeveled = squad.Count(x => x.Level < SquadronMaxLevel);
+                    ImGui.SameLine();
+                    ImGui.TextColored(tokens.Success, string.Format(this.T("Dispatch.LevelingTag"), underLeveled));
+                }
+
                 ImGui.TextUnformatted(string.Join("、", squad.Select(x => x.Name)));
                 ImGui.TextDisabled(string.Format(
                     this.T("Dispatch.SquadStats"),
@@ -3284,6 +3404,13 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
             ImGui.SameLine();
             if (OmniControls.SmallButton(this.T("Btn.ClearWeekRecord"), false)) this.ClearWeekRecord();
+
+            // 停止后把上一次的结果/失败原因显示出来（派遣失败时这是唯一线索）
+            if (!string.IsNullOrEmpty(this.autoDispatchStatusKey)
+                && this.autoDispatchStatusKey != "AutoDispatch.State.Idle")
+            {
+                ImGui.TextDisabled(this.T(this.autoDispatchStatusKey));
+            }
         }
 
         if (!string.IsNullOrEmpty(this.weekClearedMessage)
@@ -3781,6 +3908,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         if (this.confirmDialogAttempts >= 3) return;
         if (this.confirmDialogFiredAt != DateTime.MinValue
             && DateTime.UtcNow - this.confirmDialogFiredAt < TimeSpan.FromSeconds(1.2)) return;
+        if (!this.TryClaimYesno("train")) return;
 
         this.confirmDialogFiredAt = DateTime.UtcNow;
         this.confirmDialogAttempts++;
@@ -3837,6 +3965,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             {
                 this.config.TrainSessionsDone++;
                 this.config.TrainStartedAtUtcTicks = DateTime.UtcNow.Ticks;
+                this.autoTraining = false;
                 this.autoTrainStatusKey = "AutoTrain.State.Started";
                 DalamudServices.PluginLog.Information(
                     $"[LKami9SquadronHelper] 自动训练：本轮训练已开始（{this.autoTrainCourseIndex}/{this.plan.Courses.Count}），" +
@@ -3853,6 +3982,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             {
                 this.config.TrainSessionsDone++;
                 this.config.TrainStartedAtUtcTicks = DateTime.UtcNow.Ticks;
+                this.autoTraining = false;
                 this.autoTrainStatusKey = "AutoTrain.State.Started";
                 DalamudServices.PluginLog.Information(
                     $"[LKami9SquadronHelper] 自动训练：本轮训练已开始（{this.autoTrainCourseIndex}/{this.plan.Courses.Count}），" +
@@ -4070,14 +4200,24 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             this.InteractSquadronBoard();
 
             // 兜底：会议板交互没有弹出菜单时（实机：它其实是右键上下文菜单，不响应「使用」交互），
-            // 仍然用 Show() 打开窗口，至少保证人工点确定这条路可用。
-            if (this.autoTrainOpenAttempts >= 3)
+            // 仍然用 Show() 打开窗口。历史崩溃是 ShowFromLua，Show() 本身安全，但也不能无限重试，
+            // 所以只在第 3、6 次尝试各补一次（共 2 次），之后只靠交互并把原因写清楚。
+            if (this.autoTrainOpenAttempts is 3 or 6)
                 this.OpenArmyAgent(AgentId.GcArmyTraining, "训练界面");
 
             if (this.autoTrainOpenAttempts == 4 && !this.autoTrainDiagDumped)
             {
                 this.autoTrainDiagDumped = true;
                 this.DumpAutomationSnapshot("自动训练：训练窗口没有出现");
+            }
+
+            if (this.autoTrainOpenAttempts >= 12 && !this.IsTrainingInProgress())
+            {
+                this.autoTraining = false;
+                this.autoTrainStatusKey = "AutoTrain.State.OpenFailed";
+                DalamudServices.PluginLog.Warning(
+                    "[LKami9SquadronHelper] 自动训练：约 24 秒都没打开训练窗口（不在军营/不在会议板旁？），已停止");
+                return;
             }
         }
 
@@ -4125,16 +4265,17 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         });
     }
 
-    private unsafe void CollectVisibleButtons(AtkResNode* node, List<TrainingButtonHit> hits)
+    private unsafe void CollectVisibleButtons(AtkResNode* node, List<TrainingButtonHit> hits, int depth = 0)
     {
-        if (node == null) return;
+        // 深度上限：节点树成环时栈溢出无法被 catch 兜住
+        if (node == null || depth > 32 || hits.Count > 256) return;
 
         this.TryAddButton(node, hits);
 
         var child = node->ChildNode;
         while (child != null)
         {
-            this.CollectVisibleButtons(child, hits);
+            this.CollectVisibleButtons(child, hits, depth + 1);
             child = child->NextSiblingNode;
         }
     }
@@ -4335,6 +4476,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         }
 
         if (this.autoTrainYesnoPending) return false;
+        if (!this.TryClaimYesno("train")) return false;
 
         this.autoTrainYesnoPending = true;
         return this.ConfirmSelectYesno(yesno);
@@ -4354,6 +4496,8 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 this.autoTrainNextStep = DateTime.UtcNow.AddMilliseconds(300);
                 return false;
             }
+
+            if (!this.TryClaimYesno("train")) return false;
 
             this.autoTrainYesnoPending = true;
             yesno->Callback(0);
@@ -4549,10 +4693,18 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     /// <summary>自动面试：对建议录取的候选点「录取」，建议放行的点「拒绝」。</summary>
     private void StartAutoRecruit()
     {
+        if (!this.loaded) this.Reload();
+        if (!this.loaded)
+        {
+            this.autoRecruitStatusKey = "Status.NotReady";
+            return;
+        }
+
         this.autoRecruiting = true;
         this.autoRecruitNextStep = DateTime.MinValue;
         this.autoRecruitStatusKey = "AutoRecruit.State.WaitProfile";
         this.autoRecruitFailCount = 0;
+        this.autoRecruitWaitCount = 0;
         this.nextRecruitOpen = DateTime.MinValue;
         this.autoRecruitDeadline = DateTime.UtcNow.AddSeconds(60);
         DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 自动面试开始（全自动，将自动打开志愿书面板）");
@@ -4584,9 +4736,39 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         }
 
         // ① 确认框：0 = 是（录取），1 = 否（拒绝）
+        // 必须确认「这是面试的确认框」：志愿书面板还在场、数据已就绪。
+        // 否则面板一关 recruitPresent 就是 false，EvaluateRecruit 会默认拒绝，
+        // 把任何无关的确认框（丢道具/退副本/放弃任务）点成「否」。
         var yesno = this.FindAddon("SelectYesno");
         if (yesno != null && yesno->IsVisible)
         {
+            // 归属判据：数据已就绪 + 最近 5 秒内见过志愿书面板。
+            // （不要求「此刻可见」——实机确认框弹出时面板可能已隐藏，硬要求会让面试直接失效）
+            var panelRecentlySeen = DateTime.UtcNow - this.recruitLastSeenAt < TimeSpan.FromSeconds(5);
+            if (!this.loaded || !panelRecentlySeen)
+            {
+                // 等面板可以，但不能无限续命：最多等 20 次（约 40 秒）就判定超时
+                this.autoRecruitWaitCount++;
+                this.autoRecruitStatusKey = "AutoRecruit.State.WaitPanel";
+
+                if (this.autoRecruitWaitCount > 20)
+                {
+                    this.autoRecruiting = false;
+                    this.autoRecruitStatusKey = "AutoRecruit.State.Timeout";
+                    DalamudServices.PluginLog.Warning(
+                        "[LKami9SquadronHelper] 自动面试：等不到志愿书面板/数据，已停止（未点任何确认框）");
+                    this.DumpAutomationSnapshot("自动面试：确认框来源无法确认");
+                    return;
+                }
+
+                this.autoRecruitDeadline = DateTime.UtcNow.AddSeconds(2);
+                return;
+            }
+
+            this.autoRecruitWaitCount = 0;
+
+            if (!this.TryClaimYesno("recruit")) return;
+
             this.EvaluateRecruit(out var take);
             yesno->FireCallbackInt(take ? 0 : 1);
             DalamudServices.PluginLog.Information(
@@ -5080,20 +5262,30 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         this.ClickButtonMatching(addon, node, text => text.Contains(targetText, StringComparison.Ordinal));
 
     /// <summary>递归遍历节点树，点击第一个「文本满足谓词」的可见按钮。</summary>
-    private unsafe bool ClickButtonMatching(AtkUnitBase* addon, AtkResNode* node, Func<string, bool> match)
+    private unsafe bool ClickButtonMatching(AtkUnitBase* addon, AtkResNode* node, Func<string, bool> match, int depth = 0)
     {
-        if (node == null || match == null) return false;
+        if (node == null || match == null || depth > 32) return false;
 
         if (this.TryClickButtonNode(addon, node, match)) return true;
 
         var child = node->ChildNode;
         while (child != null)
         {
-            if (this.ClickButtonMatching(addon, child, match)) return true;
+            if (this.ClickButtonMatching(addon, child, match, depth + 1)) return true;
             child = child->NextSiblingNode;
         }
 
         return false;
+    }
+
+    /// <summary>安全读文本节点：先判 BufUsed / StringPtr，避免在空指针上取字符串（AV 不可捕获）。</summary>
+    private static unsafe string ReadTextNodeSafe(AtkTextNode* node)
+    {
+        if (node == null) return string.Empty;
+
+        var text = node->NodeText;
+        if (text.BufUsed <= 1 || !text.StringPtr.HasValue) return string.Empty;
+        return text.ToString() ?? string.Empty;
     }
 
     /// <summary>
@@ -5107,7 +5299,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var textNode = button->ButtonTextNode;
         if (textNode != null)
         {
-            var text = textNode->NodeText.ToString();
+            var text = ReadTextNodeSafe(textNode);
             if (!string.IsNullOrWhiteSpace(text)) return text;
         }
 
@@ -5116,21 +5308,19 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             : this.ReadNodeText(&button->OwnerNode->AtkResNode);
     }
 
-    private unsafe string ReadNodeText(AtkResNode* node)
+    private unsafe string ReadNodeText(AtkResNode* node, int depth = 0)
     {
-        if (node == null) return string.Empty;
+        // 递归必须有上限：节点树是游戏内存，成环时栈溢出会直接终止进程（catch 兜不住）
+        if (node == null || depth > 32) return string.Empty;
 
         if (node->Type == NodeType.Text)
-        {
-            var textNode = (AtkTextNode*)node;
-            return textNode->NodeText.ToString() ?? string.Empty;
-        }
+            return ReadTextNodeSafe((AtkTextNode*)node);
 
         var builder = new System.Text.StringBuilder();
         var child = node->ChildNode;
         while (child != null)
         {
-            var text = this.ReadNodeText(child);
+            var text = this.ReadNodeText(child, depth + 1);
             if (!string.IsNullOrEmpty(text)) builder.Append(text);
             child = child->NextSiblingNode;
         }
@@ -5249,7 +5439,19 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     private List<string> formationTargets = new();
     private MissionView? formationMission;
     private DateTime formationNextAt = DateTime.MinValue;
+    private DateTime formationDeadline = DateTime.MinValue;
+    private int formationOpenAttempts;
     private bool formationWaitList;
+    private bool autoFormationSucceeded;
+    /// <summary>
+    /// 点完「任务开始」后的宽限截止时间。游戏会立刻关掉任务板，但 GcArmyData.CurrentExpedition
+    /// 是服务器同步的、可能滞后十几秒。这段窗口里不能因为「板没了」就判失败。
+    /// </summary>
+    private DateTime dispatchGraceUntil = DateTime.MinValue;
+
+    /// <summary>本次自动派遣在任务板上自动挑出来的任务 RowId（0 = 没有）。运行期字段，不写 config。</summary>
+    private int dispatchAutoPickedRowId;
+
     /// <summary>本次派遣要切到的页签（-1 未定）。</summary>
     private int dispatchTargetTab = -1;
 
@@ -5356,9 +5558,12 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             this.formationTargets = squad.Select(x => x.Name).ToList();
             this.formationQueue.Clear();
             this.formationNextAt = DateTime.MinValue;
+            this.formationDeadline = DateTime.UtcNow.AddSeconds(25);
+            this.formationOpenAttempts = 0;
             this.formationWaitList = false;
             this.autoFormationActive = true;
             this.autoFormationDone = false;
+            this.autoFormationSucceeded = false;
 
             if (this.BuildFormationQueue())
             {
@@ -5394,13 +5599,27 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         if (!this.autoFormationActive || this.formationMission is null) return;
         if (DateTime.UtcNow < this.formationNextAt) return;
 
+        if (DateTime.UtcNow > this.formationDeadline)
+        {
+            DalamudServices.PluginLog.Warning("[LKami9SquadronHelper] 自动编队超时（25 秒），放弃本次编队");
+            this.FinishAutoFormation(false);
+            return;
+        }
+
         var addon = this.FindAddon("GcArmyMemberList");
         if (addon == null || !addon->IsVisible)
         {
             if (this.formationWaitList)
             {
-                // 等名单弹出来
-                this.formationNextAt = DateTime.UtcNow.AddMilliseconds(400);
+                // 等名单弹出来；最多再补发 3 次「打开名单」回调
+                this.formationNextAt = DateTime.UtcNow.AddMilliseconds(600);
+                if (this.formationOpenAttempts < 3)
+                {
+                    this.formationOpenAttempts++;
+                    var boardForOpen = this.FindAddon("GcArmyExpedition");
+                    if (boardForOpen != null) this.FireCallbackValues(boardForOpen, 13);
+                }
+
                 if (this.BuildFormationQueue())
                 {
                     this.formationWaitList = false;
@@ -5471,6 +5690,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
         this.autoFormationActive = false;
         this.autoFormationDone = true;
+        this.autoFormationSucceeded = matched;
         this.formationMission = null;
         this.formationQueue.Clear();
     }
@@ -5490,7 +5710,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     }
 
     /// <summary>派遣成功收尾：记录本周已完成、写日志、停状态机。</summary>
-    private unsafe void CompleteDispatch(GcArmyData* data)
+    private unsafe void CompleteDispatch()
     {
         this.autoDispatchStatusKey = "AutoDispatch.State.Done";
 
@@ -5513,9 +5733,19 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
     private void StartAutoDispatch()
     {
-        // 玩家指定了任务就用它；没有指定时先开任务板，再从板上自动挑（见 SelectMission 阶段）
-        var mission = this.TargetMission();
-        this.dispatchAutoSelect = mission is null;
+        if (!this.loaded) this.Reload();
+        if (!this.loaded)
+        {
+            this.autoDispatchStatusKey = "Status.NotReady";
+            return;
+        }
+
+        // 玩家显式「选用」了任务就用它；只用兜底任务不算指定 → 走任务板自动挑选
+        var explicitTarget = this.config.TargetMissionRowId != 0;
+        this.dispatchAutoSelect = !explicitTarget;
+        this.dispatchAutoPickedRowId = 0;
+
+        var mission = explicitTarget ? this.TargetMission() : null;
         if (mission is null)
         {
             DalamudServices.PluginLog.Information(
@@ -5535,6 +5765,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
         this.dispatchTargetTab = -1;
         this.dispatchTabTries = 0;
+        this.dispatchGraceUntil = DateTime.MinValue;
         this.autoFormationActive = false;
         this.autoFormationDone = false;
         this.formationMission = null;
@@ -5547,7 +5778,26 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
     private void StopAutoDispatch(bool done = false)
     {
         this.autoDispatching = false;
-        this.autoDispatchStatusKey = done ? "AutoDispatch.State.Done" : "AutoDispatch.State.Idle";
+
+        // 失败分支先写了具体原因（Stuck/TabFailed/Ambiguous/NotAvailable…），
+        // 这里不能无脑覆盖成 Idle，否则界面上永远只看到「空闲」，看不到为什么停。
+        var transient = this.autoDispatchStatusKey is
+            "AutoDispatch.State.OpenBoard" or "AutoDispatch.State.SelectMission" or
+            "AutoDispatch.State.Verify" or "AutoDispatch.State.Dispatch" or
+            "AutoDispatch.State.Confirm" or "AutoDispatch.State.OpenMenu" or
+            "AutoDispatch.State.PickTaskMenu";
+
+        if (done) this.autoDispatchStatusKey = "AutoDispatch.State.Done";
+        else if (transient) this.autoDispatchStatusKey = "AutoDispatch.State.Idle";
+
+        // 编队状态必须一起清，否则 TickAutoFormation 会在派遣结束后继续代点队员
+        this.autoFormationActive = false;
+        this.formationWaitList = false;
+        this.formationMission = null;
+        this.formationQueue.Clear();
+        this.autoFormationMessage = string.Empty;
+        this.dispatchYesnoPending = false;
+
         DalamudServices.PluginLog.Information("[LKami9SquadronHelper] 自动派遣已停止");
     }
 
@@ -5578,7 +5828,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 return;
             }
 
+            if (!this.TryClaimYesno("dispatch"))
+            {
+                this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(300);
+                return;
+            }
+
             this.dispatchYesnoPending = true;
+            this.dispatchGraceUntil = DateTime.UtcNow.AddSeconds(15);
             yesno->FireCallbackInt(0);
             this.autoDispatchStatusKey = "AutoDispatch.State.Confirm";
             this.dispatchPhase = DispatchPhase.Confirm;
@@ -5621,8 +5878,28 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             var expeditionData = GcArmyManager.Instance()->Data;
             if (expeditionData != null && expeditionData->CurrentExpedition != 0)
             {
-                this.CompleteDispatch(expeditionData);
+                this.CompleteDispatch();
                 return;
+            }
+
+            if (this.dispatchGraceUntil != DateTime.MinValue)
+            {
+                if (DateTime.UtcNow < this.dispatchGraceUntil)
+                {
+                    // 服务器回传还没到：继续等，别往下走（否则会命中「任务板不见了」）
+                    this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(600);
+                    return;
+                }
+
+                // 宽限期到了：任务板是关的，说明游戏已经接受了这次派遣（失败的话板不会关）
+                var boardAfterDeploy = this.FindAddon("GcArmyExpedition");
+                if (boardAfterDeploy == null || !boardAfterDeploy->IsVisible)
+                {
+                    DalamudServices.PluginLog.Information(
+                        "[LKami9SquadronHelper] 自动派遣：任务板已关闭但 CurrentExpedition 尚未回传，按「已开始」处理");
+                    this.CompleteDispatch();
+                    return;
+                }
             }
         }
 
@@ -5640,9 +5917,18 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 // 和会议板同一条路：与分队副牙士交互，游戏自己弹出分队任务板
                 this.InteractWorldObject(SquadronOfficerBaseId, "分队副牙士");
 
-                // 兜底：交互没把任务板开出来时，仍然用 Show() 打开（至少人工还能点）
-                if (this.autoDispatchOpenAttempts >= 3)
+                // 兜底：交互没把任务板开出来时用 Show()，但只补两次（第 3、6 次），避免无限重试
+                if (this.autoDispatchOpenAttempts is 3 or 6)
                     this.OpenArmyAgent(AgentId.GcArmyExpedition, "分队任务板");
+
+                if (this.autoDispatchOpenAttempts >= 12)
+                {
+                    this.autoDispatchStatusKey = "AutoDispatch.State.OpenFailed";
+                    DalamudServices.PluginLog.Warning(
+                        "[LKami9SquadronHelper] 自动派遣：约 24 秒都没打开任务板（不在军营/不在副牙士旁？），已停止");
+                    this.StopAutoDispatch();
+                    return;
+                }
 
                 if (this.autoDispatchOpenAttempts == 4 && !this.autoDispatchDiagDumped)
                 {
@@ -5680,10 +5966,17 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
                 if (this.dispatchTargetTab == -1)
                 {
-                    var wanted = this.TargetMission();
-                    this.dispatchTargetTab = wanted is not null
-                        ? Math.Clamp(wanted.TypeId - 1, 0, 2)
-                        : (this.config.LastSpecialMissionWeek == GameWeekKey() ? 1 : 2);
+                    // 自动挑选：本周特殊没做就先去「特殊任务」页，否则去「普通任务」页；
+                    // 显式选用：直接去它所在的分类页。
+                    if (this.dispatchAutoSelect)
+                    {
+                        this.dispatchTargetTab = this.config.LastSpecialMissionWeek == GameWeekKey() ? 1 : 2;
+                    }
+                    else
+                    {
+                        var wanted = this.TargetMission();
+                        this.dispatchTargetTab = wanted is not null ? Math.Clamp(wanted.TypeId - 1, 0, 2) : 1;
+                    }
                 }
 
                 // ② 页签不对就先点页签按钮（单整数回调切不动，必须点按钮）
@@ -5733,7 +6026,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                         return;
                     }
 
-                    this.config.TargetMissionRowId = (int)picked.RowId;
+                    this.dispatchAutoPickedRowId = (int)picked.RowId;
                     this.dispatchMissionName = picked.Name;
                     this.dispatchAutoSelect = false;
                     DalamudServices.PluginLog.Information(
@@ -5819,11 +6112,19 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                                       || target.Name.Contains(selectedName, StringComparison.Ordinal))
                                   || RowTextsMatch(selectedTexts, target.Name);
 
-                if (!rowIdMatched && !nameMatched && selectedLevel != targetLevel)
+                // 只认「RowId 或任务名」对得上；等级相同不算（同等级任务很常见，
+                // 光看等级会派错任务、还会把周记录记到没做的那个任务上）。
+                if (!rowIdMatched && !nameMatched)
                 {
                     this.autoDispatchAttempts++;
+                    DalamudServices.PluginLog.Warning(
+                        $"[LKami9SquadronHelper] 自动派遣：选中行对不上目标（RowId={rowId}，名字='{selectedName}'，等级={selectedLevel}），重新选行");
+
+                    // 重新选一次行，而不是空等
+                    this.dispatchPhase = DispatchPhase.SelectMission;
+                    this.dispatchAutoSelect = false;
                     this.autoDispatchStatusKey = "AutoDispatch.State.Verify";
-                    this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(800);
+                    this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(600);
                     return;
                 }
 
@@ -5839,6 +6140,12 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
                     this.autoDispatchNextStep = DateTime.UtcNow.AddMilliseconds(300);
                     return;
+                }
+
+                if (this.config.AutoFormation && this.autoFormationDone && !this.autoFormationSucceeded)
+                {
+                    DalamudServices.PluginLog.Warning(
+                        "[LKami9SquadronHelper] 自动派遣：本次编队没成功，按任务板现有阵容继续派遣");
                 }
 
                 this.dispatchPhase = DispatchPhase.Dispatch;
@@ -5860,6 +6167,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
                 if (clicked)
                 {
+                    this.dispatchGraceUntil = DateTime.UtcNow.AddSeconds(12);
                     this.autoDispatchAttempts++;
                     this.autoDispatchStatusKey = "AutoDispatch.State.Dispatch";
                     this.dispatchPhase = DispatchPhase.Confirm;
@@ -5883,7 +6191,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 var data = GcArmyManager.Instance()->Data;
                 if (data != null && data->CurrentExpedition != 0)
                 {
-                    this.CompleteDispatch(data);
+                    this.CompleteDispatch();
                     return;
                 }
 
@@ -5904,7 +6212,13 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             var agent = AgentGcArmyExpedition.Instance();
             if (agent == null || agent->ExpeditionData == null) return 0;
 
-            return *(int*)((byte*)agent->ExpeditionData + 6536);
+            // 硬编码偏移（Squadronista 来源，ClientStructs 未命名字段）。
+            // 补丁漂移时可能读到无关字节，所以必须做 sanity 过滤：只接受能对上任务表 RowId 的值。
+            var raw = *(int*)((byte*)agent->ExpeditionData + 6536);
+            if (raw <= 0) return 0;
+
+            // 只接受能对上任务表的 RowId（补丁漂移时该偏移可能读到无关字节）
+            return this.missions.Any(x => (int)x.RowId == raw) ? raw : 0;
         }
         catch
         {
@@ -6071,7 +6385,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         {
             var node = uld.NodeList[i];
             if (node == null || node->Type != NodeType.Text) continue;
-            if (TryParseLeadingInt(((AtkTextNode*)node)->NodeText.ToString() ?? string.Empty, out var value))
+            if (TryParseLeadingInt(ReadTextNodeSafe((AtkTextNode*)node), out var value))
                 return value;
         }
 
@@ -6253,14 +6567,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             {
                 var names = ((AddonSelectString*)menu)->PopupMenu.EntryNames;
                 var count = ((AddonSelectString*)menu)->PopupMenu.EntryCount;
-                if (names == null || count <= 0) return entries;
+                if (names == null || count is <= 0 or > 20) return entries;
                 for (var i = 0; i < count; i++) entries.Add(names[i].ToString() ?? string.Empty);
             }
             else if (name == "SelectIconString")
             {
                 var names = ((AddonSelectIconString*)menu)->PopupMenu.EntryNames;
                 var count = ((AddonSelectIconString*)menu)->PopupMenu.EntryCount;
-                if (names == null || count <= 0) return entries;
+                if (names == null || count is <= 0 or > 20) return entries;
                 for (var i = 0; i < count; i++) entries.Add(names[i].ToString() ?? string.Empty);
             }
         }
@@ -6570,7 +6884,9 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var done = 0;
         foreach (var achievement in SquadronAchievements)
         {
-            if (IsAchievementComplete(achievement.RowId)) done++;
+            var progress = this.GetAchievementProgress(achievement.RowId);
+            if (IsAchievementComplete(achievement.RowId) || (progress is not null && progress.Value.Current >= achievement.Target))
+                done++;
         }
 
         ImGui.TextDisabled(string.Format(this.T("Achievements.Progress"), done, SquadronAchievements.Length));
@@ -6584,10 +6900,10 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
                 ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
             return;
 
-        ImGui.TableSetupColumn(this.T("Col.Name"));
-        ImGui.TableSetupColumn(this.T("Col.Mission"), ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn(this.T("Achievements.Col.Progress"), ImGuiTableColumnFlags.WidthFixed, 110f);
-        ImGui.TableSetupColumn(this.T("Col.Status"), ImGuiTableColumnFlags.WidthFixed, 70f);
+        ImGui.TableSetupColumn(this.T("Achievements.Col.Name"), ImGuiTableColumnFlags.WidthFixed, OmniTheme.Scale(190f));
+        ImGui.TableSetupColumn(this.T("Achievements.Col.Target"));
+        ImGui.TableSetupColumn(this.T("Achievements.Col.Progress"), ImGuiTableColumnFlags.WidthFixed, OmniTheme.Scale(190f));
+        ImGui.TableSetupColumn(this.T("Col.Status"), ImGuiTableColumnFlags.WidthFixed, OmniTheme.Scale(76f));
         ImGui.TableHeadersRow();
 
         // 按分组聚合展示：任务派遣 / 分队攻略任务
@@ -6597,50 +6913,42 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
 
         foreach (var group in groups)
         {
-            var groupName = this.T(group.Key);
             ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            ImGui.TextColored(tokens.Text with { W = 0.85f }, groupName);
-            ImGui.TableNextColumn();
-            ImGui.TableNextColumn();
-            ImGui.TableNextColumn();
-            ImGui.Separator();
+            ImGui.TableSetColumnIndex(0);
+            ImGui.TextColored(tokens.Text with { W = 0.85f }, this.T(group.Key));
 
             foreach (var achievement in group)
             {
-                var complete = IsAchievementComplete(achievement.RowId);
                 var progress = this.GetAchievementProgress(achievement.RowId);
+                var current = progress?.Current ?? 0;
+                var target = achievement.Target;
+
+                // 达成判定：游戏侧的 IsComplete 或「进度已达目标次数」都算完成。
+                // 服务器回传有延迟/不完整，只信 IsComplete 会把已达标的显示成未完成。
+                var complete = IsAchievementComplete(achievement.RowId) || (progress is not null && current >= target);
 
                 ImGui.TableNextRow();
 
                 ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(achievement.Name);
 
                 ImGui.TableNextColumn();
-                ImGui.TextDisabled(string.Format(this.T("Achievements.Target"), achievement.Target));
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextDisabled(string.Format(this.T("Achievements.Target"), target));
 
                 ImGui.TableNextColumn();
-                // 实时进度：当前次数 / 目标次数
-                if (complete)
-                {
-                    ImGui.TextColored(tokens.Success, string.Format(this.T("Achievements.ProgressValue"),
-                        achievement.Target, achievement.Target));
-                }
-                else if (progress is not null)
-                {
-                    var current = progress.Value.Current;
-                    var max = progress.Value.Max;
-                    var pct = max > 0 ? Math.Clamp(current / (float)max, 0f, 1f) : 0f;
-                    ImGui.ProgressBar(pct, new Vector2(OmniTheme.Scale(90f), OmniTheme.Scale(14f)), string.Empty);
-                    ImGui.SameLine();
-                    ImGui.TextUnformatted(string.Format(this.T("Achievements.ProgressValue"), current, max));
-                }
-                else
-                {
-                    ImGui.TextDisabled("…");
-                }
+                var shown = complete ? target : current;
+                var pct = target > 0 ? Math.Clamp(shown / (float)target, 0f, 1f) : 0f;
+                ImGui.ProgressBar(pct, new Vector2(OmniTheme.Scale(110f), OmniTheme.Scale(14f)), string.Empty);
+                ImGui.SameLine();
+                ImGui.AlignTextToFramePadding();
+                if (complete) ImGui.TextColored(tokens.Success, $"{shown} / {target}");
+                else if (progress is not null) ImGui.TextUnformatted($"{shown} / {target}");
+                else ImGui.TextDisabled($"… / {target}");
 
                 ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
                 if (complete) ImGui.TextColored(tokens.Success, this.T("Achievements.Done"));
                 else ImGui.TextDisabled(this.T("Achievements.Undone"));
             }
@@ -6735,8 +7043,11 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         ImGui.Spacing();
 
         // 能力上限覆盖
+        // 只有 >=120 才生效，1..119 会被静默忽略，所以这里直接把无效区间夹到 0
+        // 只有 >=120 才生效；1..119 是无效区间，但不要逐帧夹（会与拖动打架），只在松手时纠正
         var cap = this.config.CapOverride;
         this.DrawIntSlider(this.T("Settings.CapOverride"), ref cap, 0, 400, this.T("Settings.CapOverrideNote"));
+        if (cap is > 0 and < 120) cap = 120;
         this.config.CapOverride = cap;
 
         ImGui.Spacing();
@@ -6756,6 +7067,11 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         var autoFormation = this.config.AutoFormation;
         if (OmniControls.Checkbox(this.T("Btn.AutoFormation"), ref autoFormation))
             this.config.AutoFormation = autoFormation;
+
+        ImGui.SameLine();
+        var levelingMode = this.config.LevelingMode;
+        if (OmniControls.Checkbox(this.T("Btn.LevelingMode"), ref levelingMode))
+            this.config.LevelingMode = levelingMode;
 
         ImGui.SameLine();
         var autoConfirm = this.config.AutoConfirmTrainingDialog;
@@ -6816,9 +7132,11 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
             && this.config.CapOverride == 0
             && this.config.ParamIndex == 3
             && this.config.BaseCalibration == 0
-            && this.config.TargetRecruits.Count == 0
-            && this.config.LockedMembers.Count == 0
+            && (this.config.TargetRecruits?.Count ?? 0) == 0
+            && (this.config.LockedMembers?.Count ?? 0) == 0
             && this.config.AutoReplace
+            && this.config.AutoFormation
+            && !this.config.LevelingMode
             && this.config.TargetTraitId == 0
             && this.config.AutoClaimResult
             && this.config.TrainTargetPhysical == 0
@@ -6848,6 +7166,14 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         this.config.TrainStartedAtUtcTicks = 0;
         this.config.IgnoreTrainCooldown = false;
         this.config.AutoConfirmTrainingDialog = true;
+        this.config.AutoFormation = true;
+        this.config.LevelingMode = false;
+
+        // 只清配置不清内存态会出现「上半屏还是旧计划、下半屏说没有目标」
+        this.plan = new PlanResult();
+        this.ResetAutomationState();
+        this.boardCalibrateMessage = string.Empty;
+
         this.collapsed = false;
         this.resizePending = true;
         return true;
