@@ -12,12 +12,12 @@
 |---|---|
 | 模块 | `LKami9SquadronHelper` / `LKami9分队助手` |
 | 当前版本 | **1.3.31**（`B1964FB1…20A404`） |
-| 代码规模 | `Modules/LKami9SquadronHelper.cs`，单文件（约 4400 行） |
+| 代码规模 | `Modules/LKami9SquadronHelper.cs`，单文件（5701 行） |
 | API | Omni 模块接口 **API 1**，最低宿主 1.1.8.2（实测运行在 1.2.1.6） |
 | 编译 | 对 1.2.1.6 实际程序集编译 **0 错误 0 警告** |
-| 清单校验 | `python tools/verify_manifest.py` → 9/9 通过 |
+| 清单校验 | `python tools/verify_manifest.py` → 8/8 通过 |
 | 数据来源 | **全自动**。代点菜单/按钮 + 自动打开界面（`AgentModule.GetAgentByInternalId(...)->Show()`）；自动面试/训练/派遣/结算/替换/吉兆锁定全托管 |
-| 未提交 | 改动全部在工作区，未 commit、未 push |
+| 仓库状态 | 已提交并推送 `c59555b`（origin/main），在线清单 8 个模块，模块文件哈希 `B1964FB1` 校验一致 |
 
 已完成：队员总览（含特殊外观标注）、训练分配求解、任务达成与缺口、吉兆显示、志愿书面试、成就实时进度、目标队伍构筑+锁定+自动替换、目标吉兆监控、全自动训练/面试、自动派遣/自动领取结算、一键诊断转储。
 未闭环：课程列表与任务板的按钮文案实机校准；满员替换条目与成就进度字段的实机复核。
@@ -64,6 +64,17 @@ python tools/verify_manifest.py
 ---
 
 ## 三、技术结论（踩坑换来的，务必沿用）
+
+### 3.0 界面交互（本模块最关键的结论）
+
+| 场景 | 正确做法 | 错误的做法（实测无效） |
+|---|---|---|
+| 点训练课程格 | 沿 `node->AtkEventManager.Event` 的 `NextEvent` 链找 `EventType == ButtonClick(25)` 且 `Listener == addon` 的事件，复制后 `NextEvent = null`，再 `listener->ReceiveEvent(ButtonClick, param, &copy, &data)`（`data` 为栈上 `AtkEventData`） | 只取链头（那是 `MouseOver(6)`，只会悬停）；`button->Click()`；`ClickComponent(node, param, MouseOver)`；`FireCallbackInt(nodeId)`；`FireCallback(2, [dataId, 0])`；真实 Win32 鼠标点击 |
+| 确认 `SelectYesno` | 同上下发到 `((AddonSelectYesno*)addon)->YesButton` | `FireCallbackInt(0)` 返回 `true` 但对话框不关（游戏拒绝时同理，不能拿返回值当成功判据） |
+| 判断训练是否已开始 | 自己记 `config.TrainStartedAtUtcTicks` + 58 分钟冷却 | `PlayerState.ActiveGcArmyTraining` 在训练进行中读出来恒为 `0`，不可靠 |
+| 判断确认是否真的生效 | 1.5 秒后回查 `SelectYesno` 是否消失 | 只看 `FireCallbackInt` 返回值 |
+
+参考实现：DalamudMCP `src/DalamudMCP.Plugin/Interface/Addon/AddonTools.ButtonWorkflow.cs::DispatchRegisteredButton`。
 
 ### 3.1 Omni 模块契约（API 1）
 
