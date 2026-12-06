@@ -2,22 +2,6 @@
   "SchemaVersion": 1,
   "Modules": [
     {
-      "InternalName": "AutoLimsaOnArrival",
-      "Author": "LKami9",
-      "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "2.0.0",
-      "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.8.2",
-      "File": "Modules/AutoLimsaOnArrival.cs",
-      "Sha256": "260D9B79598A7A94A33C053D7D6207DE7CE95C492334E9A72615A5927F90ABFC",
-      "Localization": {
-        "Source": {
-          "Title": "LKami9农村人助手",
-          "Description": "跨服或超域传送落地后，自动传送到利姆萨·罗敏萨的大水晶。"
-        }
-      }
-    },
-    {
       "InternalName": "LKami9ChannelWhisperGuard",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
