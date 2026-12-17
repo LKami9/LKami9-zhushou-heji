@@ -21,11 +21,11 @@
       "InternalName": "LKami9FolkloreBooks",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "2.2.0",
+      "Version": "2.2.1",
       "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.9.0",
+      "MinimumOmniVersion": "1.2.2.0",
       "File": "Modules/LKami9FolkloreBooks.cs",
-      "Sha256": "B4C4E34A82E0F9D7002A7F0D71D5DDC809406650839DCCAE79828514D6439FD7",
+      "Sha256": "1603B8F7A1C153B0CB554B9487AF0B34C8C1FB52E98CCB2996328453AD03144A",
       "Localization": {
         "Source": {
           "Title": "LKami9秘录助手",

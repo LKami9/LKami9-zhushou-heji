@@ -2067,8 +2067,8 @@ public sealed class LKami9FolkloreBooks : OmniModuleBase
         using var style = new OmniStyleScope();
         PushOmniStyle(style);
 
-        // 玩家 UI 字体：直接用 Dalamud 的插件默认字体句柄（原 OmniFonts 辅助类型在宿主里不存在）
-        this.omniFont ??= TreeToolKit.Fonts.GetUIFont();
+        // 玩家 UI 字体：宿主统一字体入口 TreeTools.UI.Fonts（1.2.2 起在线模块不再提供 TreeToolKit 程序集）
+        this.omniFont ??= TreeTools.UI.Fonts.GetUIFont();
         IDisposable fontScope = this.omniFont is { Available: true } ? this.omniFont.Push() : null;
 
         try
