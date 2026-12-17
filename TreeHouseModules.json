@@ -37,11 +37,11 @@
       "InternalName": "LKami9GlamourHelper",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "2.0.1",
+      "Version": "2.0.2",
       "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.8.2",
+      "MinimumOmniVersion": "1.2.2.0",
       "File": "Modules/LKami9GlamourHelper.cs",
-      "Sha256": "F29DCD65F7FEF4AFE4D26270C3B6F531C5226413124841E61B13AF176F1308DC",
+      "Sha256": "0F81A3D5A5049865DD28E66E481BEBCEA7DF5CED60794424DB08309C42CC5493",
       "Localization": {
         "Source": {
           "Title": "LKami9幻化助手",
@@ -53,11 +53,11 @@
       "InternalName": "LKami9TitleHelper",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "3.0.2",
+      "Version": "3.0.3",
       "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.8.2",
+      "MinimumOmniVersion": "1.2.2.0",
       "File": "Modules/LKami9TitleHelper.cs",
-      "Sha256": "8D36839A60BFF2FF3CD827F3D83D7EB0E321BC09A6E29E6C058249AB43954A4B",
+      "Sha256": "80863FD98D9A3EB369ACF16C38369DE2135266CD10DC798E38801A65E5486BAB",
       "Localization": {
         "Source": {
           "Title": "LKami9称号助手",
@@ -117,11 +117,11 @@
       "InternalName": "LKami9SquadronHelper",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "1.3.73",
+      "Version": "1.3.74",
       "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.8.2",
+      "MinimumOmniVersion": "1.2.2.0",
       "File": "Modules/LKami9SquadronHelper.cs",
-      "Sha256": "489AAE1D7A378F47749EC05BEEE1397CAFFEBEF000C211F448A5F8608E72A0DC",
+      "Sha256": "A45A97766DF990ADB2C04BED606C1A92B784B015C85FF1A6C44EF15B067BBB57",
       "Localization": {
         "Source": {
           "Title": "LKami9分队助手",

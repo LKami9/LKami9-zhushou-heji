@@ -182,7 +182,7 @@ public sealed class LKami9TitleHelper : OmniModuleBase
     private ICommandManager shortCommandManager;
     private bool shortCommandRegistered;
 
-    // 窗口统一字体：宿主 1.1.8.x 由 TreeToolKit.Fonts 提供
+    // 窗口统一字体：宿主统一字体入口 TreeTools.UI.Fonts（1.2.2 起在线模块不再提供 TreeToolKit 程序集）
     private Dalamud.Interface.ManagedFontAtlas.IFontHandle omniFont;
 
 
@@ -1511,8 +1511,8 @@ public sealed class LKami9TitleHelper : OmniModuleBase
         using var style = new OmniStyleScope();
         PushOmniStyle(style);
 
-        // 宿主 1.1.8.x 把字体入口挪到了 TreeToolKit.Fonts（旧的 OmniFonts 已移除）
-        this.omniFont ??= TreeToolKit.Fonts.GetUIFont();
+        // 宿主字体入口：TreeTools.UI.Fonts（旧的 OmniFonts / TreeToolKit.Fonts 均已不在线模块引用集中）
+        this.omniFont ??= TreeTools.UI.Fonts.GetUIFont();
         using var fontScope = this.omniFont is { Available: true } ? this.omniFont.Push() : null;
         if (ImGui.Begin(WindowId, ref open,
                 ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse |

@@ -3874,7 +3874,8 @@ public sealed class LKami9GlamourHelper : OmniModuleBase
 
             if (this.tryOnHairstyleId != 0)
             {
-                if (!svc.IsHairstylePreviewApplied(this.tryOnHairstyleId))
+                // Omni 1.2.2.x 起旧 IsHairstylePreviewApplied 被 IsHairAppearancePreviewApplied 取代
+                if (!svc.IsHairAppearancePreviewApplied(this.tryOnHairstyleId, null, null, null))
                 {
                     svc.PreviewHairstyle(this.tryOnHairstyleId);
                     this.tryOnHeadDone = false;
@@ -3883,7 +3884,9 @@ public sealed class LKami9GlamourHelper : OmniModuleBase
             }
             else if (!this.tryOnHeadDone)
             {
-                svc.RestoreHairstylePreview();
+                // 旧 RestoreHairstylePreview 已移除：把预览发型设回角色原本的发型（不动机体装备/眼镜）
+                if (svc.TryGetOriginalHairAppearance(out var originalHair))
+                    svc.PreviewHairstyle(originalHair.Hairstyle);
             }
 
             if (!this.tryOnHeadDone)

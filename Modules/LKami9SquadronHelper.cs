@@ -27,7 +27,6 @@ using OmniToolbox.UI.Theme;
 using OmenTools;
 using OmenTools.Extensions;
 using OmenTools.OmenService;
-using TreeToolKit;
 using TreeTools.Lifecycle;
 
 namespace LKami9.SquadronHelper;
@@ -2742,7 +2741,7 @@ public sealed class LKami9SquadronHelper : OmniModuleBase, IModuleAutomation
         using var style = new OmniStyleScope();
         PushOmniStyle(style);
 
-        this.omniFont ??= Fonts.GetUIFont();
+        this.omniFont ??= TreeTools.UI.Fonts.GetUIFont();
         IDisposable? fontScope = this.omniFont is { Available: true } ? this.omniFont.Push() : null;
 
         try
