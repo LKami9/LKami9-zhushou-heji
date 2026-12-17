@@ -23,7 +23,7 @@
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
       "Version": "2.2.0",
       "ApiVersion": 1,
-      "MinimumOmniVersion": "1.1.8.2",
+      "MinimumOmniVersion": "1.1.9.0",
       "File": "Modules/LKami9FolkloreBooks.cs",
       "Sha256": "B4C4E34A82E0F9D7002A7F0D71D5DDC809406650839DCCAE79828514D6439FD7",
       "Localization": {

@@ -8,7 +8,9 @@
 
 ## A. 清单契约与版本
 
-### [ ] A1. 秘录助手 `MinimumOmniVersion` 低于实际接口需求
+### [x] A1. 秘录助手 `MinimumOmniVersion` 低于实际接口需求
+
+> **已修复（2026-12-17）**：按方案一将清单 `MinimumOmniVersion` 由 `1.1.8.2` 抬到 `1.1.9.0`（模块文件未变，`Version`/`Sha256` 不变）。
 
 - **证据**：`Modules/LKami9FolkloreBooks.cs:45` 注释自述「物品信息窗走官方 IPC `OmniToolbox.UI.OpenItemInformation`（Omni 1.1.9+）」；接口常量见 `:275`，调用见 `:1259`、`:1570`。清单里该模块 `MinimumOmniVersion` 仍为 `1.1.8.2`。
 - **影响**：1.1.8.2–1.1.8.x 宿主上模块照常装、照常启用，但「点击材料名打开物品信息」和「一键取回」两个功能静默失效（`:1265` 有 `HasFunction` 探测，探测不到只写 Debug 日志 + 退回复制名称）。用户看到的是「按钮点了没反应」，不是「需要升级 Omni」。
