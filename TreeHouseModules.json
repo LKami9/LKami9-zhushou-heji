@@ -128,6 +128,22 @@
           "Description": "冒险者分队全自动助手：队员总览（含特殊外观标注）、训练求解与全自动训练、任务需求缺口与自动派遣/自动领取结算、按种族/性别/特殊外观构筑目标队伍并全自动面试（可锁定保留、满员自动替换）、目标吉兆监控、分队成就进度。"
         }
       }
+    },
+    {
+      "InternalName": "LKami9Magnifier",
+      "Author": "LKami9",
+      "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
+      "Version": "1.0.0",
+      "ApiVersion": 1,
+      "MinimumOmniVersion": "1.2.2.0",
+      "File": "Modules/LKami9Magnifier.cs",
+      "Sha256": "A420CB966A844FE65DF67111D8645BB81A81FFB5CA2C31448BEF65FA94603366",
+      "Localization": {
+        "Source": {
+          "Title": "LKami9放大镜",
+          "Description": "轻量游戏内置放大镜：在窗口最顶层方形放大局部区域，游戏与其他插件文字均可放大，不拦截操作；倍率与镜片大小可调，关闭即释放捕获。/mg 开关。"
+        }
+      }
     }
   ]
 }
