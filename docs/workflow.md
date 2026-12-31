@@ -435,7 +435,6 @@ if (!sub.HasFunction) { this.SetStatus("StatusNoIpc", true); return; }   // 红�
 | `LKami9LocalFriendList` | 本地好友列表 | Interface | 1878 | — | `open` |
 | `LKami9SpotDiff` | FF14找茬 | Interface | 2102 | — | 无 |
 | `LKami9TitleHelper` | LKami9称号助手 | Interface | 1554 | `/L9CHH` | `toggle` / `search` / `equip` / `random` / `detect` |
-| `LKami9TriadCardPacks` | LKami9幻卡包助手 | Item | 1365 | `/L9KH` | `scan` |
 
 合计 17,751 行。
 
