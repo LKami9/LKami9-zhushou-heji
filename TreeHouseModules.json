@@ -18,22 +18,6 @@
       }
     },
     {
-      "InternalName": "LKami9FolkloreBooks",
-      "Author": "LKami9",
-      "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "2.2.1",
-      "ApiVersion": 1,
-      "MinimumOmniVersion": "1.2.2.0",
-      "File": "Modules/LKami9FolkloreBooks.cs",
-      "Sha256": "1603B8F7A1C153B0CB554B9487AF0B34C8C1FB52E98CCB2996328453AD03144A",
-      "Localization": {
-        "Source": {
-          "Title": "LKami9秘录助手",
-          "Description": "独立窗口：检测传承录 / 秘籍使用状态，汇总兑换材料、持有量与缺口；持有量含 Omni 库存（鞍囊 / 雇员 / 收藏柜 / 部队箱），需 HQ 的材料单独标记；材料名与书名可点击打开 Omni 物品信息窗（行情 / 来源 / 购买），书在雇员处可一键取回，支持自动使用。"
-        }
-      }
-    },
-    {
       "InternalName": "LKami9GlamourHelper",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",

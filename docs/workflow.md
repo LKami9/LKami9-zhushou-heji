@@ -431,7 +431,6 @@ if (!sub.HasFunction) { this.SetStatus("StatusNoIpc", true); return; }   // 红�
 |---|---|---|---|---|---|
 | `AutoLimsaOnArrival` | LKami9农村人助手 | Automation | 758 | `/L9HD` | `/omni ... GO`、`rset` |
 | `LKami9ChannelWhisperGuard` | 国服频道私聊守卫 | Automation | 1802 | — | 无 |
-| `LKami9FolkloreBooks` | LKami9秘录助手 | Item | 2665 | — | 无（走设置页按钮） |
 | `LKami9GlamourHelper` | LKami9幻化助手 | Item | 5627 | `/L9HH` | `scan` / `open` / `window` / `close` |
 | `LKami9LocalFriendList` | 本地好友列表 | Interface | 1878 | — | `open` |
 | `LKami9SpotDiff` | FF14找茬 | Interface | 2102 | — | 无 |
