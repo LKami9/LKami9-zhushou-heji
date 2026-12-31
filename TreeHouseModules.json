@@ -85,11 +85,11 @@
       "InternalName": "LKami9SquadronHelper",
       "Author": "LKami9",
       "RepositoryURL": "https://github.com/LKami9/LKami9-zhushou-heji",
-      "Version": "1.3.74",
+      "Version": "1.3.75",
       "ApiVersion": 1,
       "MinimumOmniVersion": "1.2.2.0",
       "File": "Modules/LKami9SquadronHelper.cs",
-      "Sha256": "A45A97766DF990ADB2C04BED606C1A92B784B015C85FF1A6C44EF15B067BBB57",
+      "Sha256": "AD9F755FDA957193FDF6939761C46F870F45693FC91773EB3EE89E267D29FBD9",
       "Localization": {
         "Source": {
           "Title": "LKami9分队助手",
